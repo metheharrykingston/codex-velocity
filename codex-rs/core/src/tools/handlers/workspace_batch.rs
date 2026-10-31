@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
-use codex_exec_server::{ExecutorFileSystem, FileSystemSandboxContext, GetMetadataOptions, ReadFileOptions, WalkEntryKind, WalkOptions};
+use codex_exec_server::{
+    ExecutorFileSystem, FileSystemSandboxContext, GetMetadataOptions, ReadFileOptions,
+    WalkEntryKind, WalkOptions,
+};
 use codex_protocol::models::ResponseInputItem;
 use codex_tools::{JsonSchema, ResponsesApiTool, ToolName, ToolSpec};
 use codex_utils_path_uri::PathUri;
@@ -12,7 +15,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::function_tool::FunctionCallError;
-use crate::tools::context::{FunctionToolOutput, ToolEnvironments, ToolInvocation, ToolOutput, ToolPayload, boxed_tool_output};
+use crate::tools::context::{
+    FunctionToolOutput, ToolEnvironments, ToolInvocation, ToolOutput, ToolPayload,
+    boxed_tool_output,
+};
 use crate::tools::handlers::{function_tool_environment, parse_arguments, selected_executor};
 use crate::tools::registry::{CoreToolRuntime, ToolExecutor};
 
@@ -29,7 +35,9 @@ pub struct WorkspaceBatchHandler {
 
 impl WorkspaceBatchHandler {
     pub(crate) fn new(include_environment_id: bool) -> Self {
-        Self { include_environment_id }
+        Self {
+            include_environment_id,
+        }
     }
 
     async fn handle_call(
@@ -61,35 +69,40 @@ impl WorkspaceBatchHandler {
 
         // No shell process, new model turn, or nested tool invocation is needed.
         // Independent read-only operations can run concurrently.
-        let results = join_all(args.operations.iter().enumerate().map(|(index, operation)| {
-            let fs = fs.as_ref();
-            let cwd = &cwd;
-            let sandbox = &sandbox;
-            let cancellation_token = &cancellation_token;
-            async move {
-                let outcome = if cancellation_token.is_cancelled() {
-                    Err("operation cancelled".to_string())
-                } else {
-                    execute(operation, fs, cwd, sandbox).await
-                };
-                match outcome {
-                    Ok(data) => json!({
-                        "index": index,
-                        "type": operation.kind,
-                        "path": operation.path,
-                        "ok": true,
-                        "data": data
-                    }),
-                    Err(error) => json!({
-                        "index": index,
-                        "type": operation.kind,
-                        "path": operation.path,
-                        "ok": false,
-                        "error": error
-                    }),
-                }
-            }
-        }))
+        let results = join_all(
+            args.operations
+                .iter()
+                .enumerate()
+                .map(|(index, operation)| {
+                    let fs = fs.as_ref();
+                    let cwd = &cwd;
+                    let sandbox = &sandbox;
+                    let cancellation_token = &cancellation_token;
+                    async move {
+                        let outcome = if cancellation_token.is_cancelled() {
+                            Err("operation cancelled".to_string())
+                        } else {
+                            execute(operation, fs, cwd, sandbox).await
+                        };
+                        match outcome {
+                            Ok(data) => json!({
+                                "index": index,
+                                "type": operation.kind,
+                                "path": operation.path,
+                                "ok": true,
+                                "data": data
+                            }),
+                            Err(error) => json!({
+                                "index": index,
+                                "type": operation.kind,
+                                "path": operation.path,
+                                "ok": false,
+                                "error": error
+                            }),
+                        }
+                    }
+                }),
+        )
         .await;
         let success = results.iter().all(|r| r["ok"] == true);
         Ok(boxed_tool_output(BatchOutput(json!({
@@ -134,9 +147,14 @@ fn validate_relative_path(raw: &str) -> Result<(), String> {
         || raw.contains('\\')
         || raw.contains(':')
         || path.is_absolute()
-        || path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
     {
-        return Err("path must be relative to the current working directory without parent traversal".to_string());
+        return Err(
+            "path must be relative to the current working directory without parent traversal"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -194,13 +212,21 @@ async fn execute(
     let path = resolve_path(cwd, &operation.path)?;
     match operation.kind.as_str() {
         "list_directory" => {
-            let mut entries = fs.read_directory(&path, Some(sandbox))
-                .await.map_err(|err| format!("list failed: {err}"))?;
+            let mut entries = fs
+                .read_directory(&path, Some(sandbox))
+                .await
+                .map_err(|err| format!("list failed: {err}"))?;
             entries.sort_by(|a, b| a.file_name.cmp(&b.file_name));
             let count = entries.len();
-            let entries = entries.into_iter().take(MAX_RESULTS).map(|e| json!({
-                "name": e.file_name, "is_directory": e.is_directory, "is_file": e.is_file
-            })).collect::<Vec<_>>();
+            let entries = entries
+                .into_iter()
+                .take(MAX_RESULTS)
+                .map(|e| {
+                    json!({
+                        "name": e.file_name, "is_directory": e.is_directory, "is_file": e.is_file
+                    })
+                })
+                .collect::<Vec<_>>();
             Ok(json!({"entries": entries, "total": count, "truncated": count > MAX_RESULTS}))
         }
         "read_file" => {
@@ -208,15 +234,25 @@ async fn execute(
             let start = operation.start_line.unwrap_or(1).max(1);
             let max_lines = limit(operation.max_lines, 25, MAX_LINES);
             let total_lines = text.lines().count();
-            let lines = text.lines().enumerate().skip(start.saturating_sub(1))
-                .take(max_lines).map(|(i, line)| json!({
-                    "line": i + 1, "text": shorten(line)
-                })).collect::<Vec<_>>();
+            let lines = text
+                .lines()
+                .enumerate()
+                .skip(start.saturating_sub(1))
+                .take(max_lines)
+                .map(|(i, line)| {
+                    json!({
+                        "line": i + 1, "text": shorten(line)
+                    })
+                })
+                .collect::<Vec<_>>();
             let truncated = start.saturating_sub(1).saturating_add(lines.len()) < total_lines;
             Ok(json!({"lines": lines, "total_lines": total_lines, "truncated": truncated}))
         }
         "search_text" => {
-            let query = operation.query.as_deref().ok_or("search_text requires query")?;
+            let query = operation
+                .query
+                .as_deref()
+                .ok_or("search_text requires query")?;
             if query.is_empty() || query.len() > 128 {
                 return Err("query must contain 1 to 128 bytes".to_string());
             }
@@ -239,15 +275,24 @@ async fn execute(
             if suffix.len() > 64 || suffix.contains('/') || suffix.contains('\\') {
                 return Err("suffix must be at most 64 bytes and contain no separators".to_string());
             }
-            let outcome = fs.walk(&path, WalkOptions {
-                max_depth: 5,
-                max_directories: 80,
-                max_entries: 800,
-                follow_directory_symlinks: false,
-                prune_hidden_directories: true,
-            }, Some(sandbox)).await.map_err(|err| format!("walk failed: {err}"))?;
+            let outcome = fs
+                .walk(
+                    &path,
+                    WalkOptions {
+                        max_depth: 5,
+                        max_directories: 80,
+                        max_entries: 800,
+                        follow_directory_symlinks: false,
+                        prune_hidden_directories: true,
+                    },
+                    Some(sandbox),
+                )
+                .await
+                .map_err(|err| format!("walk failed: {err}"))?;
             let max_results = limit(operation.max_results, 30, MAX_RESULTS);
-            let mut files = outcome.entries.into_iter()
+            let mut files = outcome
+                .entries
+                .into_iter()
                 .filter(|entry| entry.kind == WalkEntryKind::File)
                 .map(|entry| entry.path.to_string())
                 .filter(|name| name.ends_with(suffix))
@@ -294,25 +339,71 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
 
     fn spec(&self) -> ToolSpec {
         let mut op_properties = BTreeMap::from([
-            ("type".to_string(), JsonSchema::string_enum(
-                vec![json!("list_directory"), json!("read_file"), json!("search_text"), json!("find_files")],
-                Some("Read-only native operation".to_string()))),
-            ("path".to_string(), JsonSchema::string(Some("Relative path beneath the turn working directory; use . for the root".to_string()))),
-            ("query".to_string(), JsonSchema::string(Some("Substring for search_text (case-sensitive)".to_string()))),
-            ("suffix".to_string(), JsonSchema::string(Some("Optional filename suffix for find_files, such as .rs".to_string()))),
-            ("start_line".to_string(), JsonSchema::number(Some("Starting line (1-based) for read_file".to_string()))),
-            ("max_lines".to_string(), JsonSchema::number(Some("Maximum read lines, capped at 40".to_string()))),
-            ("max_results".to_string(), JsonSchema::number(Some("Maximum search or find results, capped at 40".to_string()))),
+            (
+                "type".to_string(),
+                JsonSchema::string_enum(
+                    vec![
+                        json!("list_directory"),
+                        json!("read_file"),
+                        json!("search_text"),
+                        json!("find_files"),
+                    ],
+                    Some("Read-only native operation".to_string()),
+                ),
+            ),
+            (
+                "path".to_string(),
+                JsonSchema::string(Some(
+                    "Relative path beneath the turn working directory; use . for the root"
+                        .to_string(),
+                )),
+            ),
+            (
+                "query".to_string(),
+                JsonSchema::string(Some(
+                    "Substring for search_text (case-sensitive)".to_string(),
+                )),
+            ),
+            (
+                "suffix".to_string(),
+                JsonSchema::string(Some(
+                    "Optional filename suffix for find_files, such as .rs".to_string(),
+                )),
+            ),
+            (
+                "start_line".to_string(),
+                JsonSchema::number(Some("Starting line (1-based) for read_file".to_string())),
+            ),
+            (
+                "max_lines".to_string(),
+                JsonSchema::number(Some("Maximum read lines, capped at 40".to_string())),
+            ),
+            (
+                "max_results".to_string(),
+                JsonSchema::number(Some(
+                    "Maximum search or find results, capped at 40".to_string(),
+                )),
+            ),
         ]);
-        let op = JsonSchema::object(std::mem::take(&mut op_properties),
-            Some(vec!["type".to_string(), "path".to_string()]), Some(false.into()));
+        let op = JsonSchema::object(
+            std::mem::take(&mut op_properties),
+            Some(vec!["type".to_string(), "path".to_string()]),
+            Some(false.into()),
+        );
         let mut properties = BTreeMap::from([(
             "operations".to_string(),
-            JsonSchema::array(op, Some("1-8 independent read-only operations, executed concurrently".to_string())),
+            JsonSchema::array(
+                op,
+                Some("1-8 independent read-only operations, executed concurrently".to_string()),
+            ),
         )]);
         if self.include_environment_id {
-            properties.insert("environment_id".to_string(),
-                JsonSchema::string(Some("Select a turn environment; omit for primary".to_string())));
+            properties.insert(
+                "environment_id".to_string(),
+                JsonSchema::string(Some(
+                    "Select a turn environment; omit for primary".to_string(),
+                )),
+            );
         }
         ToolSpec::Function(ResponsesApiTool {
             name: "workspace_batch".to_string(),
@@ -337,7 +428,10 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
 }
 
 impl CoreToolRuntime for WorkspaceBatchHandler {
-    fn environments_for_input(&self, invocation: &ToolInvocation) -> Result<ToolEnvironments, FunctionCallError> {
+    fn environments_for_input(
+        &self,
+        invocation: &ToolInvocation,
+    ) -> Result<ToolEnvironments, FunctionCallError> {
         let ToolPayload::Function { arguments } = &invocation.payload else {
             return Err(FunctionCallError::RespondToModel(
                 "workspace_batch requires function arguments".to_string(),
@@ -366,6 +460,9 @@ mod tests {
     fn output_limits_are_bounded() {
         assert_eq!(limit(Some(500), 20, 40), 40);
         assert_eq!(limit(Some(0), 20, 40), 1);
-        assert_eq!(shorten(&"x".repeat(500)).chars().count(), MAX_LINE_CHARS + 1);
+        assert_eq!(
+            shorten(&"x".repeat(500)).chars().count(),
+            MAX_LINE_CHARS + 1
+        );
     }
 }

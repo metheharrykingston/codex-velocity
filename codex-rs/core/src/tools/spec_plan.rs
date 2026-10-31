@@ -30,8 +30,8 @@ use crate::tools::handlers::TestSyncHandler;
 use crate::tools::handlers::ToolSearchHandlerCache;
 use crate::tools::handlers::ViewImageHandler;
 use crate::tools::handlers::WaitForEnvironmentHandler;
-use crate::tools::handlers::WriteStdinHandler;
 use crate::tools::handlers::WorkspaceBatchHandler;
+use crate::tools::handlers::WriteStdinHandler;
 use crate::tools::handlers::extension_tools::ExtensionToolAdapter;
 use crate::tools::handlers::multi_agents::CloseAgentHandler;
 use crate::tools::handlers::multi_agents::ResumeAgentHandler;
@@ -1301,7 +1301,10 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
 
     // Opt-in read-only native batching; sandbox-aware filesystem access.
     if features.enabled(Feature::LiteWorkspaceBatch) {
-        registry.add(WorkspaceBatchHandler::new(matches!(environment_mode, ToolEnvironmentMode::Multiple)));
+        registry.add(WorkspaceBatchHandler::new(matches!(
+            environment_mode,
+            ToolEnvironmentMode::Multiple
+        )));
     }
 
     if turn_context.config.update_plan_enabled {

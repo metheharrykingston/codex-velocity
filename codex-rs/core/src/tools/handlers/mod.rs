@@ -33,9 +33,9 @@ mod tool_search;
 pub(crate) mod tool_search_spec;
 pub(crate) mod unified_exec;
 mod view_image;
-mod workspace_batch;
 pub(crate) mod view_image_spec;
 mod wait_for_environment;
+mod workspace_batch;
 
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
@@ -85,9 +85,9 @@ pub use unified_exec::ExecCommandHandler;
 pub(crate) use unified_exec::ExecCommandHandlerOptions;
 pub use unified_exec::WriteStdinHandler;
 pub use view_image::ViewImageHandler;
-pub use workspace_batch::WorkspaceBatchHandler;
 pub(crate) use wait_for_environment::WaitForEnvironmentHandler;
 pub use wait_for_environment::WaitForEnvironmentToolConfig;
+pub use workspace_batch::WorkspaceBatchHandler;
 
 pub(crate) fn parse_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
 where
