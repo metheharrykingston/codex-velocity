@@ -319,6 +319,7 @@ impl ToolCallRuntime {
                     let _ = execution_started_at.set(Instant::now());
                 }
 
+                let handler_started = Instant::now();
                 let result = router
                     .dispatch_tool_call_with_state(
                         session,
@@ -330,8 +331,24 @@ impl ToolCallRuntime {
                         Arc::clone(&dispatch_call_state),
                     )
                     .await;
+                let handler_finished = Instant::now();
                 drop(_admitted_timing);
                 drop(guard);
+
+                tracing::event!(
+                    target: "codex_velocity",
+                    tracing::Level::INFO,
+                    event.name = "codex.velocity.tool_breakdown",
+                    call_id = dispatch_call_id.as_str(),
+                    tool_name = dispatch_tool_name.name.as_str(),
+                    tool_source = trace_source.as_str(),
+                    pre_admission_ms =
+                        admission_started.duration_since(started).as_secs_f64() * 1000.0,
+                    admission_to_handler_ms =
+                        handler_started.duration_since(admission_started).as_secs_f64() * 1000.0,
+                    handler_ms =
+                        handler_finished.duration_since(handler_started).as_secs_f64() * 1000.0,
+                );
                 // The sampling loop collects results in order only after its stream ends.
                 // Record readiness here, before either caller encodes or collects the result.
                 // A fatal error still propagates to the caller instead of producing a tool

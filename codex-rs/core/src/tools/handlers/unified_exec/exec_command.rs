@@ -146,6 +146,7 @@ impl ExecCommandHandler {
             ..
         } = invocation;
 
+        let handler_started = std::time::Instant::now();
         let arguments = match payload {
             ToolPayload::Function { arguments } => arguments,
             _ => {
@@ -229,6 +230,7 @@ impl ExecCommandHandler {
             process_id,
             network: context.step_context.turn.network.clone(),
         };
+        let execution_started = std::time::Instant::now();
         let result = match request.prepared.completion_timeout {
             Some(timeout) => {
                 UnifiedExecProcessManager::exec_command_to_completion(request, &context, timeout)
@@ -236,6 +238,19 @@ impl ExecCommandHandler {
             }
             None => manager.exec_command(request, &context).await,
         };
+        let execution_finished = std::time::Instant::now();
+
+        tracing::event!(
+            target: "codex_velocity",
+            tracing::Level::INFO,
+            event.name = "codex.velocity.exec_command_stages",
+            call_id = context.call_id.as_str(),
+            preparation_ms =
+                execution_started.duration_since(handler_started).as_secs_f64() * 1000.0,
+            execution_ms =
+                execution_finished.duration_since(execution_started).as_secs_f64() * 1000.0,
+        );
+
         match result {
             Ok(response) => Ok(boxed_tool_output(response)),
             Err(UnifiedExecError::SandboxDenied {

@@ -543,7 +543,9 @@ impl UnifiedExecProcessManager {
         let prepared = &request.prepared;
         let command = &prepared.resolved.command;
         let cwd = prepared.cwd.clone();
+        let opening_started = Instant::now();
         let process = self.open_session_with_sandbox(&request, context).await;
+        let opening_finished = Instant::now();
 
         let (attempt, mut deferred_network_approval) = match process {
             Ok((attempt, deferred_network_approval)) => (attempt, deferred_network_approval),
@@ -659,12 +661,27 @@ impl UnifiedExecProcessManager {
         let deadline = start
             .checked_add(wait)
             .ok_or_else(|| UnifiedExecError::process_failed("timeout_ms is too large".into()))?;
+        let collection_started = Instant::now();
         let collected_output = Self::collect_output_until_deadline(
             process.output_handles(),
             Some(context.session.subscribe_elicitation_pause_state()),
             deadline,
         )
         .await;
+        let collection_finished = Instant::now();
+
+        tracing::event!(
+            target: "codex_velocity",
+            tracing::Level::INFO,
+            event.name = "codex.velocity.process_breakdown",
+            call_id = context.call_id.as_str(),
+            process_open_ms =
+                opening_finished.duration_since(opening_started).as_secs_f64() * 1000.0,
+            pre_collection_ms =
+                collection_started.duration_since(opening_finished).as_secs_f64() * 1000.0,
+            collection_ms =
+                collection_finished.duration_since(collection_started).as_secs_f64() * 1000.0,
+        );
         if let Some(completion) = completion.as_mut()
             && !process.has_exited()
         {
