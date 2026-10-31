@@ -126,10 +126,9 @@ struct Operation {
     max_results: Option<usize>,
 }
 
-fn resolve_path(cwd: &PathUri, raw: &str) -> Result<PathUri, String> {
+fn validate_relative_path(raw: &str) -> Result<(), String> {
     let path = Path::new(raw);
-    // This first iteration limits the tool to descendants of the current
-    // working directory. The executor's sandbox checks still apply as well.
+    // A lexical cwd bound plus the executor's real sandbox checks.
     if raw.is_empty()
         || raw.len() > 512
         || raw.contains('\\')
@@ -139,6 +138,11 @@ fn resolve_path(cwd: &PathUri, raw: &str) -> Result<PathUri, String> {
     {
         return Err("path must be relative to the current working directory without parent traversal".to_string());
     }
+    Ok(())
+}
+
+fn resolve_path(cwd: &PathUri, raw: &str) -> Result<PathUri, String> {
+    validate_relative_path(raw)?;
     cwd.join(raw).map_err(|err| format!("invalid path: {err}"))
 }
 
@@ -350,13 +354,12 @@ mod tests {
 
     #[test]
     fn denies_parent_and_absolute_paths() {
-        let cwd = PathUri::from_abs_path(&codex_utils_absolute_path::AbsolutePathBuf::try_from(
-            std::env::current_dir().unwrap()
-        ).unwrap());
-        assert!(resolve_path(&cwd, "../secrets").is_err());
-        assert!(resolve_path(&cwd, "/etc/passwd").is_err());
-        assert!(resolve_path(&cwd, "a\\b").is_err());
-        assert!(resolve_path(&cwd, "src/main.rs").is_ok());
+        assert!(validate_relative_path("../secrets").is_err());
+        assert!(validate_relative_path("/etc/passwd").is_err());
+        assert!(validate_relative_path("a\\b").is_err());
+        assert!(validate_relative_path("").is_err());
+        assert!(validate_relative_path("src/main.rs").is_ok());
+        assert!(validate_relative_path(".").is_ok());
     }
 
     #[test]
