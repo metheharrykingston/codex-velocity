@@ -125,6 +125,7 @@ impl ChatWidget {
             self.clear_thread_usage_state();
         }
         self.turn_lifecycle.reset_thread();
+        self.task_cost.reset();
         self.safety_recourse = None;
         self.clear_safety_buffering();
         self.thread_name = session.thread_name.clone();
@@ -350,6 +351,7 @@ impl ChatWidget {
             /*last_agent_message*/ None, /*completion*/ None, /*from_replay*/ true,
         );
         self.turn_lifecycle.reset_thread();
+        self.task_cost.reset();
         self.review = Default::default();
         self.transcript.take_active_cell();
         self.transcript.reset_copy_history();
