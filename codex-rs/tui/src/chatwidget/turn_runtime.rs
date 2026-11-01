@@ -93,6 +93,10 @@ impl ChatWidget {
         self.input_queue.user_turn_pending_start = false;
         self.reset_safety_buffering_for_turn_start();
         self.turn_lifecycle.start(Instant::now());
+        if let Some(turn_id) = self.turn_lifecycle.last_turn_id.clone() {
+            let model = self.current_model().to_owned();
+            self.task_cost.start(turn_id, model);
+        }
         self.transcript.reset_turn_flags();
         self.adaptive_chunking.reset();
         if self.plan_stream_controller.take().is_some() {
@@ -129,6 +133,7 @@ impl ChatWidget {
 
     pub(super) fn on_replayed_task_started(&mut self, started_at: Option<i64>) {
         self.on_task_started();
+        self.task_cost.invalidate();
         if let Some(started_at) = started_at {
             let elapsed_secs = chrono::Utc::now().timestamp().saturating_sub(started_at);
             self.bottom_pane.reset_status_timer(Duration::from_secs(
