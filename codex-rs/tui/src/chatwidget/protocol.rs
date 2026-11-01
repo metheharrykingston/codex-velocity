@@ -445,6 +445,9 @@ impl ChatWidget {
         // client can submit the same text and it still needs its own user cell.
         self.last_rendered_user_message_display = None;
         let mut question_drafts = None;
+        let cost_turn_id = notification.turn.id.clone();
+        let cost_turn_status = notification.turn.status.clone();
+        let cost_turn_duration = notification.turn.duration_ms;
         let live_turn =
             replay_kind.is_none() && self.last_turn_id() == Some(notification.turn.id.as_str());
         let mut recourse = self.safety_recourse.take_if(|_| live_turn);
