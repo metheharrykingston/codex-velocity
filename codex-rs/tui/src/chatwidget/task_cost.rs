@@ -93,3 +93,42 @@ pub(super) struct Receipt {
     id:String,model:String,usage:Usage,elapsed_ms:Option<i64>,
     status:&'static str,cost:Option<i128>,
 }
+
+impl Receipt {
+    pub(super) fn label(&self)->String{
+        let usd=self.cost.map_or_else(||"unavailable".to_string(),
+          |n|format!("USD {}.{:09}",n/1_000_000_000,n%1_000_000_000));
+        let elapsed=self.elapsed_ms.map_or_else(||"unknown".to_string(),
+          |ms|format!("{}m {}s",ms.max(0)/60_000,ms.max(0)/1000%60));
+        format!("Task AI token cost: {usd} | Time: {elapsed} | Tokens: {} | {}",
+          self.usage.input.saturating_add(self.usage.output),self.status)
+    }
+    pub(super) fn save(&self,thread:&str)->io::Result<()>{
+        let home=std::env::var_os("CODEX_HOME").map(PathBuf::from)
+          .or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".codex")))
+          .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"Codex home unavailable"))?;
+        let dir=home.join("task-costs");std::fs::create_dir_all(&dir)?;
+        let clean=|id:&str|id.chars().map(|c|
+          if c.is_ascii_alphanumeric()||c=='-'||c=='_'{c}else{'_'}
+        ).collect::<String>();
+        let path=dir.join(format!("{}-{}.json",clean(thread),clean(&self.id)));
+        let mut output=match OpenOptions::new().write(true).create_new(true).open(path){
+            Ok(output)=>output,
+            Err(err) if err.kind()==io::ErrorKind::AlreadyExists=>return Ok(()),
+            Err(err)=>return Err(err),
+        };
+        let value=serde_json::json!({
+            "task_id":self.id,"thread_id":thread,"model":self.model,
+            "status":self.status,"duration_ms":self.elapsed_ms,
+            "input_tokens":self.usage.input,"cached_input_tokens":self.usage.cached,
+            "cache_write_input_tokens":self.usage.writes,
+            "output_tokens":self.usage.output,
+            "task_ai_cost_nano_usd":self.cost.map(|v|v.to_string()),
+            "price_basis":"OpenAI API Standard short-context or CODEX_TASK_COST_PRICES",
+            "billing_note":"Rate-calculated API token cost; not a ChatGPT subscription invoice"
+        });
+        output.write_all(&serde_json::to_vec_pretty(&value).map_err(io::Error::other)?)?;
+        output.write_all(b"\n")?;
+        output.sync_all()
+    }
+}
