@@ -577,6 +577,16 @@ impl ChatWidget {
             }
             TurnStatus::InProgress => {}
         }
+        if let Some(receipt) = task_receipt {
+            if let Some(thread_id) = self.thread_id()
+                && let Err(err) = receipt.save(&thread_id.to_string())
+            {
+                tracing::warn!(error = %err, "failed to save task cost receipt");
+            }
+            self.add_plain_history_lines(vec![
+                vec!["• ".dim(), receipt.label().dark_gray()].into(),
+            ]);
+        }
         if let Some(drafts) = question_drafts
             && !self.has_misalignment_policy_violation()
         {
