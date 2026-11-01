@@ -76,7 +76,10 @@ impl TaskCostState {
         let Some(t)=self.active.as_mut() else {return;};
         if model!=t.model {t.invalid=true;}
         match now.diff(previous){
-            Some(delta)=>{t.usage.add(delta);t.seen=true;}
+            Some(delta)=>{
+                t.seen |= delta.input > 0 || delta.output > 0;
+                t.usage.add(delta);
+            }
             None=>t.invalid=true,
         }
     }
