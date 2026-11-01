@@ -43,3 +43,53 @@ fn price_for(model:&str)->Option<Rate> {
         _=>None
     }
 }
+
+fn calculated_nano_usd(u:Usage,model:&str)->Option<i128>{
+    let p=price_for(model)?;
+    let uncached=u.input.checked_sub(u.cached)?.checked_sub(u.writes)?;
+    if uncached<0 || u.cached<0 || u.writes<0 || u.output<0
+       || [p.input,p.cached,p.writes,p.output].iter().any(|x|*x<0) { return None; }
+    let n=i128::from(uncached)*i128::from(p.input)
+       +i128::from(u.cached)*i128::from(p.cached)
+       +i128::from(u.writes)*i128::from(p.writes)
+       +i128::from(u.output)*i128::from(p.output);
+    // One microUSD per million tokens equals one nanoUSD per 1000 tokens.
+    Some((n+500)/1000)
+}
+struct Active { id:String, model:String, usage:Usage, seen:bool, invalid:bool }
+#[derive(Default)]
+pub(super) struct TaskCostState {
+    last_total:Option<Usage>,
+    active:Option<Active>,
+}
+impl TaskCostState {
+    pub(super) fn reset(&mut self){*self=Self::default();}
+    pub(super) fn start(&mut self,id:String,model:String){
+        self.active=Some(Active{id,model,usage:Usage::default(),seen:false,invalid:false});
+    }
+    pub(super) fn invalidate(&mut self){
+        if let Some(t)=self.active.as_mut(){t.invalid=true;}
+    }
+    pub(super) fn observe(&mut self,total:&TokenUsageBreakdown,model:&str){
+        let now=Usage::from(total);
+        let previous=self.last_total.replace(now).unwrap_or_default();
+        let Some(t)=self.active.as_mut() else {return;};
+        if model!=t.model {t.invalid=true;}
+        match now.diff(previous){
+            Some(delta)=>{t.usage.add(delta);t.seen=true;}
+            None=>t.invalid=true,
+        }
+    }
+    pub(super) fn finish(&mut self,id:&str,model:&str,elapsed_ms:Option<i64>,
+      status:&'static str)->Option<Receipt>{
+        if self.active.as_ref()?.id!=id {return None;}
+        let t=self.active.take()?;
+        let cost=if t.invalid || !t.seen || t.model!=model{None}
+          else{calculated_nano_usd(t.usage,&t.model)};
+        Some(Receipt{id:t.id,model:t.model,usage:t.usage,elapsed_ms,status,cost})
+    }
+}
+pub(super) struct Receipt {
+    id:String,model:String,usage:Usage,elapsed_ms:Option<i64>,
+    status:&'static str,cost:Option<i128>,
+}
