@@ -59,6 +59,8 @@ impl ChatWidget {
                 }
             }
             ServerNotification::ThreadTokenUsageUpdated(notification) => {
+                let model = self.current_model().to_owned();
+                self.task_cost.observe(&notification.token_usage.total, &model);
                 self.set_token_info(Some(token_usage_info_from_app_server(
                     notification.token_usage,
                 )));
