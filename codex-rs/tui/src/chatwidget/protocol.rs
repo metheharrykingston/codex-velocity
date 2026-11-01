@@ -448,6 +448,20 @@ impl ChatWidget {
         let cost_turn_id = notification.turn.id.clone();
         let cost_turn_status = notification.turn.status.clone();
         let cost_turn_duration = notification.turn.duration_ms;
+        let task_receipt = if replay_kind.is_none() {
+            let status = match cost_turn_status {
+                TurnStatus::Completed => Some("completed"),
+                TurnStatus::Interrupted => Some("interrupted"),
+                TurnStatus::Failed => Some("failed"),
+                TurnStatus::InProgress => None,
+            };
+            status.and_then(|status| {
+                let model = self.current_model().to_owned();
+                self.task_cost.finish(&cost_turn_id, &model, cost_turn_duration, status)
+            })
+        } else {
+            None
+        };
         let live_turn =
             replay_kind.is_none() && self.last_turn_id() == Some(notification.turn.id.as_str());
         let mut recourse = self.safety_recourse.take_if(|_| live_turn);
