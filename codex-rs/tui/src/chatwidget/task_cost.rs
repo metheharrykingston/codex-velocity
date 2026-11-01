@@ -132,3 +132,44 @@ impl Receipt {
         output.sync_all()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn snapshot(input:i64,cached:i64,writes:i64,output:i64)->TokenUsageBreakdown{
+        TokenUsageBreakdown{
+            input_tokens:input,cached_input_tokens:cached,
+            cache_write_input_tokens:writes,output_tokens:output,
+            total_tokens:input+output,reasoning_output_tokens:0
+        }
+    }
+    #[test]
+    fn computes_categorized_cost_with_integer_math(){
+        let actual=calculated_nano_usd(
+            Usage{input:2000,cached:500,writes:500,output:1000},"gpt-6-luna"
+        );
+        assert_eq!(actual,Some(667_500));
+    }
+    #[test]
+    fn repeated_cumulative_snapshot_does_not_double_charge(){
+        let mut tracker=TaskCostState::default();
+        tracker.start("a".to_string(),"gpt-6-luna".to_string());
+        let s=snapshot(2000,500,0,1000);
+        tracker.observe(&s,"gpt-6-luna");
+        tracker.observe(&s,"gpt-6-luna");
+        let receipt=tracker.finish("a","gpt-6-luna",Some(1500),"completed").unwrap();
+        assert_eq!(receipt.usage.input,2000);
+        assert_eq!(receipt.usage.output,1000);
+        assert!(receipt.cost.is_some());
+        assert!(tracker.finish("a","gpt-6-luna",Some(1500),"completed").is_none());
+    }
+    #[test]
+    fn missing_usage_and_model_change_are_not_a_zero_cost(){
+        let mut tracker=TaskCostState::default();
+        tracker.start("a".into(),"gpt-6-luna".into());
+        assert!(tracker.finish("a","gpt-6-luna",None,"failed").unwrap().cost.is_none());
+        tracker.start("b".into(),"gpt-6-luna".into());
+        tracker.observe(&snapshot(20,0,0,2),"gpt-6-astra");
+        assert!(tracker.finish("b","gpt-6-astra",None,"interrupted").unwrap().cost.is_none());
+    }
+}
