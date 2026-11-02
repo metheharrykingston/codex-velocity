@@ -225,7 +225,7 @@ async fn execute(
             let other_path = resolve_path(cwd, other)?;
             let books = read_limited(fs, &path, sandbox).await?;
             let compared = read_limited(fs, &other_path, sandbox).await?;
-            business_functions::invoice_reconcile(&books, &compared)
+            business_functions::invoice_reconcile(&books, &compared, operation.max_results.unwrap_or(5))
         }
         "list_directory" => {
             let mut entries = fs
@@ -406,7 +406,7 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
             (
                 "max_results".to_string(),
                 JsonSchema::number(Some(
-                    "Maximum search or find results, capped at 40".to_string(),
+                    "Maximum search/find results (40) or GST reconciliation examples (20); GST defaults to 5".to_string(),
                 )),
             ),
         ]);
