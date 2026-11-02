@@ -185,6 +185,14 @@ impl Receipt {
             let usage = entry.usage;
             serde_json::json!({
                 "response_id": id, "model": entry.model,
+                "rates_micro_usd_per_million": price_for(&entry.model).map(|r| {
+                    serde_json::json!({
+                        "uncached_input": r.input,
+                        "cached_input": r.cached,
+                        "cache_write_input": r.writes,
+                        "output": r.output
+                    })
+                }),
                 "input_tokens": usage.map(|u| u.input),
                 "cached_input_tokens": usage.map(|u| u.cached),
                 "cache_write_input_tokens": usage.map(|u| u.writes),
