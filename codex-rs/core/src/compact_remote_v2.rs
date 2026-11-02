@@ -441,6 +441,7 @@ async fn collect_compaction_output(
                         sess.record_observed_response_completed(
                             turn_context,
                             &response_id,
+                            turn_context.initial_settings.model_info.slug.as_str(),
                             token_usage.as_ref(),
                             usage_metadata.as_ref(),
                         )
