@@ -95,6 +95,13 @@ def report(baseline_file: Path, native_file: Path) -> None:
     b = read_receipt(native_file)
     if a.get("task_id") == b.get("task_id"):
         raise ValueError("Both receipts have the same task_id; use independent fresh turns")
+    a_models = sorted({r.get("model") for r in a["responses"] if r.get("model")})
+    b_models = sorted({r.get("model") for r in b["responses"] if r.get("model")})
+    if a_models != b_models or not a_models:
+        print("WARNING: different/unknown response models; do not compare costs as equivalent.")
+        print("Baseline models:", a_models, "Native models:", b_models)
+    if a.get("status") != "completed" or b.get("status") != "completed":
+        print("WARNING: at least one task failed; savings cannot count as a successful benchmark.")
     ac = a.get("task_ai_cost_nano_usd")
     bc = b.get("task_ai_cost_nano_usd")
     if ac is None or bc is None:
@@ -119,7 +126,10 @@ def report(baseline_file: Path, native_file: Path) -> None:
     else:
         reduction_percent = Decimal((ac - bc) * 100) / Decimal(ac)
         print(f"AI cost reduction: {reduction_percent:.2f}%")
-        print("Target >50%:", "PASS" if reduction_percent > 50 else "NOT MET")
+        if reduction_percent > 50:
+            print("Reduction target: candidate achieved; verify accuracy + identical models before acceptance")
+        else:
+            print("Reduction target: NOT MET")
     print("Accuracy gate: NOT AUTOMATICALLY VERIFIED. Compare BOTH answers with")
     print("the separate *_expected.json ground-truth file before accepting any saving.")
     print("Cost is API-rate-equivalent, not necessarily a ChatGPT subscription invoice.")
