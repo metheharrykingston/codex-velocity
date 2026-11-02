@@ -51,19 +51,22 @@ fn price_for(model: &str) -> Option<Rate> {
         _ => None,
     }
 }
-fn calculated_nano_usd(usage: Usage, model: &str) -> Option<i128> {
+fn effective_price_for(model: &str, input_tokens: i64) -> Option<Rate> {
     let mut rate = price_for(model)?;
-    if !usage.valid() || [rate.input, rate.cached, rate.writes, rate.output]
-        .iter().any(|value| *value < 0) { return None; }
-    // OpenAI's standard long-context price applies to the full request
-    // once its input exceeds 272k tokens. An explicit catalog override is
-    // already the user's rate for the request, so don't multiply it twice.
-    if usage.input > 272_000 && std::env::var_os("CODEX_TASK_COST_PRICES").is_none() {
+    // Standard long-context multiplier applies to the full response request.
+    // Explicit overrides are treated as already tier-correct.
+    if input_tokens > 272_000 && std::env::var_os("CODEX_TASK_COST_PRICES").is_none() {
         rate.input = rate.input.checked_mul(2)?;
         rate.cached = rate.cached.checked_mul(2)?;
         rate.writes = rate.writes.checked_mul(2)?;
         rate.output = rate.output.checked_mul(3)?.checked_div(2)?;
     }
+    Some(rate)
+}
+fn calculated_nano_usd(usage: Usage, model: &str) -> Option<i128> {
+    let rate = effective_price_for(model, usage.input)?;
+    if !usage.valid() || [rate.input, rate.cached, rate.writes, rate.output]
+        .iter().any(|value| *value < 0) { return None; }
     let plain = usage.input.checked_sub(usage.cached)?.checked_sub(usage.writes)?;
     let mut numerator = 0_i128;
     for (count, price) in [
@@ -194,7 +197,7 @@ impl Receipt {
             let usage = entry.usage;
             serde_json::json!({
                 "response_id": id, "model": entry.model,
-                "rates_micro_usd_per_million": price_for(&entry.model).map(|r| {
+                "rates_micro_usd_per_million": usage.and_then(|u| effective_price_for(&entry.model, u.input)).map(|r| {
                     serde_json::json!({
                         "uncached_input": r.input,
                         "cached_input": r.cached,
