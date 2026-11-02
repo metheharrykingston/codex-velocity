@@ -2788,6 +2788,7 @@ async fn spawn_agent_fork_sanitizes_inherited_compaction_metadata() {
         .record_observed_response_completed(
             turn_context.as_ref(),
             "child-response",
+            turn_context.model_info().slug.as_str(),
             Some(&child_usage),
             /*usage_metadata*/ None,
         )
