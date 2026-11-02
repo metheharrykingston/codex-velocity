@@ -1,206 +1,268 @@
-//! Deterministic AI token-cost receipts for each completed TUI turn.
+//! Per-response cost accounting for a Codex turn. No thread-total snapshots.
+//! Response IDs prevent duplicate charges and preserve an auditable breakdown.
 use codex_app_server_protocol::TokenUsageBreakdown;
-use std::io::{self, Write};
+use std::collections::{BTreeMap, HashSet};
 use std::fs::OpenOptions;
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::collections::HashSet;
 
-#[derive(Clone, Copy, Default, Debug)]
-struct Usage { input:i64, cached:i64, writes:i64, output:i64 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Usage { input: i64, cached: i64, writes: i64, output: i64 }
 impl From<&TokenUsageBreakdown> for Usage {
-    fn from(t:&TokenUsageBreakdown)->Self {
-        Self { input:t.input_tokens, cached:t.cached_input_tokens,
-            writes:t.cache_write_input_tokens, output:t.output_tokens }
+    fn from(v: &TokenUsageBreakdown) -> Self {
+        Self { input: v.input_tokens, cached: v.cached_input_tokens,
+            writes: v.cache_write_input_tokens, output: v.output_tokens }
     }
 }
 impl Usage {
-    fn diff(self, previous:Self)->Option<Self> {
-        let v=Self { input:self.input.checked_sub(previous.input)?,
-          cached:self.cached.checked_sub(previous.cached)?,
-          writes:self.writes.checked_sub(previous.writes)?,
-          output:self.output.checked_sub(previous.output)? };
-        (v.input>=0 && v.cached>=0 && v.writes>=0 && v.output>=0).then_some(v)
+    fn valid(self) -> bool {
+        self.input >= 0 && self.cached >= 0 && self.writes >= 0 && self.output >= 0
+            && self.cached.checked_add(self.writes).is_some_and(|v| v <= self.input)
     }
-    fn add(&mut self,v:Self) {
-        self.input=self.input.saturating_add(v.input);
-        self.cached=self.cached.saturating_add(v.cached);
-        self.writes=self.writes.saturating_add(v.writes);
-        self.output=self.output.saturating_add(v.output);
+    fn add(&mut self, value: Self) {
+        self.input = self.input.saturating_add(value.input);
+        self.cached = self.cached.saturating_add(value.cached);
+        self.writes = self.writes.saturating_add(value.writes);
+        self.output = self.output.saturating_add(value.output);
     }
 }
 #[derive(Clone, Copy, serde::Deserialize)]
-struct Rate { input:i64,cached:i64,writes:i64,output:i64 }
-fn price_for(model:&str)->Option<Rate> {
-    if let Ok(raw)=std::env::var("CODEX_TASK_COST_PRICES") {
-        let rates:std::collections::BTreeMap<String,Rate>=serde_json::from_str(&raw).ok()?;
-        return rates.get(model).copied();
+struct Rate { input: i64, cached: i64, writes: i64, output: i64 }
+fn price_for(model: &str) -> Option<Rate> {
+    if let Ok(raw) = std::env::var("CODEX_TASK_COST_PRICES") {
+        let prices: BTreeMap<String, Rate> = serde_json::from_str(&raw).ok()?;
+        return prices.get(model).copied();
     }
-    // Standard, short-context API rates: USD microdollars per 1M tokens (2026-11-01).
+    // OpenAI Standard short-context API rates, in microUSD / million tokens.
+    // Override for other rate tiers or custom models.
     match model {
-        "gpt-5.6-luna"=>Some(Rate{input:200_000,cached:20_000,writes:250_000,output:1_200_000}),
-        "gpt-6-luna"=>Some(Rate{input:100_000,cached:10_000,writes:125_000,output:500_000}),
-        "gpt-6.1-sol"=>Some(Rate{input:2_000_000,cached:100_000,writes:2_500_000,output:10_000_000}),
-        "gpt-6.1-terra"=>Some(Rate{input:1_000_000,cached:50_000,writes:1_250_000,output:5_000_000}),
-        "gpt-6-astra"=>Some(Rate{input:10_000_000,cached:1_000_000,writes:12_500_000,output:50_000_000}),
-        _=>None
+        "gpt-5.6-luna" => Some(Rate { input: 200_000, cached: 20_000,
+            writes: 250_000, output: 1_200_000 }),
+        "gpt-6-luna" => Some(Rate { input: 100_000, cached: 10_000,
+            writes: 125_000, output: 500_000 }),
+        "gpt-6.1-sol" => Some(Rate { input: 2_000_000, cached: 100_000,
+            writes: 2_500_000, output: 10_000_000 }),
+        "gpt-6.1-terra" => Some(Rate { input: 1_000_000, cached: 50_000,
+            writes: 1_250_000, output: 5_000_000 }),
+        "gpt-6-astra" => Some(Rate { input: 10_000_000, cached: 1_000_000,
+            writes: 12_500_000, output: 50_000_000 }),
+        _ => None,
     }
+}
+fn calculated_nano_usd(usage: Usage, model: &str) -> Option<i128> {
+    let rate = price_for(model)?;
+    if !usage.valid() || [rate.input, rate.cached, rate.writes, rate.output]
+        .iter().any(|value| *value < 0) { return None; }
+    let plain = usage.input.checked_sub(usage.cached)?.checked_sub(usage.writes)?;
+    let numerator = i128::from(plain) * i128::from(rate.input)
+        + i128::from(usage.cached) * i128::from(rate.cached)
+        + i128::from(usage.writes) * i128::from(rate.writes)
+        + i128::from(usage.output) * i128::from(rate.output);
+    // 1 micro-USD per 1M tokens = 1 nano-USD per 1000 tokens.
+    Some((numerator + 500) / 1000)
 }
 
-fn calculated_nano_usd(u:Usage,model:&str)->Option<i128>{
-    let p=price_for(model)?;
-    let uncached=u.input.checked_sub(u.cached)?.checked_sub(u.writes)?;
-    if uncached<0 || u.cached<0 || u.writes<0 || u.output<0
-       || [p.input,p.cached,p.writes,p.output].iter().any(|x|*x<0) { return None; }
-    let n=i128::from(uncached)*i128::from(p.input)
-       +i128::from(u.cached)*i128::from(p.cached)
-       +i128::from(u.writes)*i128::from(p.writes)
-       +i128::from(u.output)*i128::from(p.output);
-    // One microUSD per million tokens equals one nanoUSD per 1000 tokens.
-    Some((n+500)/1000)
+#[derive(Clone, Debug)]
+struct ResponseEntry { model: String, usage: Option<Usage> }
+struct Active {
+    turn_id: String,
+    responses: BTreeMap<String, ResponseEntry>,
 }
-struct Active { id:String, model:String, usage:Usage, seen:bool, invalid:bool }
 #[derive(Default)]
 pub(super) struct TaskCostState {
-    last_total:Option<Usage>,
-    active:Option<Active>,
-    finished_ids:HashSet<String>,
+    active: Option<Active>,
+    finished_ids: HashSet<String>,
 }
 impl TaskCostState {
-    pub(super) fn reset(&mut self){*self=Self::default();}
-    pub(super) fn start(&mut self,id:String,model:String){
-        self.active=Some(Active{id,model,usage:Usage::default(),seen:false,invalid:false});
+    pub(super) fn reset(&mut self) { *self = Self::default(); }
+    pub(super) fn start(&mut self, id: String, _model: String) {
+        if self.active.as_ref().is_some_and(|active| active.turn_id == id) { return; }
+        self.active = Some(Active { turn_id: id, responses: BTreeMap::new() });
     }
-    pub(super) fn invalidate(&mut self){
-        if let Some(t)=self.active.as_mut(){t.invalid=true;}
-    }
-    pub(super) fn observe(&mut self,total:&TokenUsageBreakdown,model:&str){
-        let now=Usage::from(total);
-        let previous=self.last_total.replace(now).unwrap_or_default();
-        let Some(t)=self.active.as_mut() else {return;};
-        if model!=t.model {t.invalid=true;}
-        match now.diff(previous){
-            Some(delta)=>{
-                t.seen |= delta.input > 0 || delta.output > 0;
-                t.usage.add(delta);
-            }
-            None=>t.invalid=true,
+    pub(super) fn invalidate(&mut self) {
+        // A resumed turn may have earlier model requests not received by this
+        // client. Leave its cost unavailable by marking a missing response.
+        if let Some(active) = self.active.as_mut() {
+            active.responses.insert("__unobserved_before_resume__".to_owned(),
+                ResponseEntry { model: String::new(), usage: None });
         }
     }
-    pub(super) fn finish(&mut self,id:&str,model:&str,elapsed_ms:Option<i64>,
-      status:&'static str)->Option<Receipt>{
-        if !self.finished_ids.insert(id.to_owned()) { return None; }
-        // Still render an unavailable-cost receipt if a start notification was
-        // missed (for example after a reconnect). Never silently omit the UI row.
-        let missing = || Receipt {
-            id:id.to_owned(), model:model.to_owned(), usage:Usage::default(),
-            elapsed_ms, status, cost:None,
+    pub(super) fn observe_response(
+        &mut self, turn_id: &str, response_id: &str, model: &str,
+        usage: Option<&TokenUsageBreakdown>,
+    ) {
+        if response_id.is_empty() || model.is_empty() { return; }
+        let Some(active) = self.active.as_mut() else { return; };
+        if active.turn_id != turn_id { return; }
+        // First event for a response wins. Replays cannot count its tokens twice.
+        active.responses.entry(response_id.to_owned()).or_insert_with(|| ResponseEntry {
+            model: model.to_owned(),
+            usage: usage.map(Usage::from),
+        });
+    }
+    pub(super) fn finish(
+        &mut self, turn_id: &str, _model: &str, elapsed_ms: Option<i64>,
+        status: &'static str,
+    ) -> Option<Receipt> {
+        if !self.finished_ids.insert(turn_id.to_owned()) { return None; }
+        let responses = match self.active.take() {
+            Some(active) if active.turn_id == turn_id => active.responses,
+            Some(active) => { self.active = Some(active); BTreeMap::new() }
+            None => BTreeMap::new(),
         };
-        let Some(t)=self.active.take() else { return Some(missing()); };
-        if t.id!=id {
-            self.active=Some(t);
-            return Some(missing());
+        let mut total = Usage::default();
+        let mut priced = !responses.is_empty();
+        let mut cost = 0_i128;
+        for item in responses.values() {
+            match item.usage {
+                Some(usage) => {
+                    total.add(usage);
+                    match calculated_nano_usd(usage, &item.model) {
+                        Some(amount) => match cost.checked_add(amount) {
+                            Some(sum) => cost = sum,
+                            None => priced = false,
+                        },
+                        None => priced = false,
+                    }
+                }
+                None => priced = false,
+            }
         }
-        let cost=if t.invalid || !t.seen || t.model!=model{None}
-          else{calculated_nano_usd(t.usage,&t.model)};
-        Some(Receipt{id:t.id,model:t.model,usage:t.usage,elapsed_ms,status,cost})
+        Some(Receipt {
+            turn_id: turn_id.to_owned(), status, elapsed_ms, total, responses,
+            nano_usd: priced.then_some(cost),
+        })
     }
 }
 pub(super) struct Receipt {
-    id:String,model:String,usage:Usage,elapsed_ms:Option<i64>,
-    status:&'static str,cost:Option<i128>,
+    turn_id: String,
+    status: &'static str,
+    elapsed_ms: Option<i64>,
+    total: Usage,
+    responses: BTreeMap<String, ResponseEntry>,
+    nano_usd: Option<i128>,
 }
-
 impl Receipt {
-    pub(super) fn label(&self)->String{
-        let usd=self.cost.map_or_else(||"unavailable".to_string(),
-          |n|format!("USD {}.{:09}",n/1_000_000_000,n%1_000_000_000));
-        let elapsed=self.elapsed_ms.map_or_else(||"unknown".to_string(),
-          |ms|format!("{}m {}s",ms.max(0)/60_000,ms.max(0)/1000%60));
-        format!("Task AI token cost: {usd} | Time: {elapsed} | Tokens: {} | {}",
-          self.usage.input.saturating_add(self.usage.output),self.status)
+    pub(super) fn label(&self) -> String {
+        let amount = self.nano_usd.map_or_else(
+            || "unavailable".to_owned(),
+            |v| format!("USD {}.{:09}", v / 1_000_000_000, v % 1_000_000_000));
+        let elapsed = self.elapsed_ms.map_or_else(
+            || "unknown".to_owned(),
+            |v| format!("{}m {}s", v.max(0) / 60_000, v.max(0) / 1_000 % 60));
+        format!(
+            "Task AI token cost: {amount} | Time: {elapsed} | Tokens: {} | {} | Responses: {}",
+            self.total.input.saturating_add(self.total.output),
+            self.status,
+            self.responses.len()
+        )
     }
-    pub(super) fn save(&self,thread:&str)->io::Result<()>{
-        let home=std::env::var_os("CODEX_HOME").map(PathBuf::from)
-          .or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".codex")))
-          .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"Codex home unavailable"))?;
-        let dir=home.join("task-costs");std::fs::create_dir_all(&dir)?;
-        let clean=|id:&str|id.chars().map(|c|
-          if c.is_ascii_alphanumeric()||c=='-'||c=='_'{c}else{'_'}
-        ).collect::<String>();
-        let path=dir.join(format!("{}-{}.json",clean(thread),clean(&self.id)));
-        let mut output=match OpenOptions::new().write(true).create_new(true).open(path){
-            Ok(output)=>output,
-            Err(err) if err.kind()==io::ErrorKind::AlreadyExists=>return Ok(()),
-            Err(err)=>return Err(err),
+    pub(super) fn save(&self, thread: &str) -> io::Result<()> {
+        let home = std::env::var_os("CODEX_HOME").map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Codex home unavailable"))?;
+        let dir = home.join("task-costs");
+        std::fs::create_dir_all(&dir)?;
+        let safe = |s: &str| s.chars().map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }
+        }).collect::<String>();
+        let path = dir.join(format!("{}-{}.json", safe(thread), safe(&self.turn_id)));
+        let mut out = match OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+            Err(e) => return Err(e),
         };
-        let value=serde_json::json!({
-            "task_id":self.id,"thread_id":thread,"model":self.model,
-            "status":self.status,"duration_ms":self.elapsed_ms,
-            "input_tokens":self.usage.input,"cached_input_tokens":self.usage.cached,
-            "cache_write_input_tokens":self.usage.writes,
-            "output_tokens":self.usage.output,
-            "task_ai_cost_nano_usd":self.cost.map(|v|v.to_string()),
-            "price_basis":"OpenAI API Standard short-context or CODEX_TASK_COST_PRICES",
-            "billing_note":"Rate-calculated API token cost; not a ChatGPT subscription invoice"
+        let response_breakdown = self.responses.iter().map(|(id, entry)| {
+            let usage = entry.usage;
+            serde_json::json!({
+                "response_id": id, "model": entry.model,
+                "input_tokens": usage.map(|u| u.input),
+                "cached_input_tokens": usage.map(|u| u.cached),
+                "cache_write_input_tokens": usage.map(|u| u.writes),
+                "output_tokens": usage.map(|u| u.output),
+                "cost_nano_usd": usage.and_then(|u| calculated_nano_usd(u, &entry.model))
+                    .map(|v| v.to_string())
+            })
+        }).collect::<Vec<_>>();
+        let data = serde_json::json!({
+            "task_id": self.turn_id, "thread_id": thread, "status": self.status,
+            "duration_ms": self.elapsed_ms,
+            "input_tokens": self.total.input, "cached_input_tokens": self.total.cached,
+            "cache_write_input_tokens": self.total.writes,
+            "output_tokens": self.total.output, "response_count": self.responses.len(),
+            "responses": response_breakdown,
+            "task_ai_cost_nano_usd": self.nano_usd.map(|v| v.to_string()),
+            "price_basis": "OpenAI standard API token rate, not subscription invoice",
+            "accounting_source": "RawResponseCompleted per-response provider usage"
         });
-        output.write_all(&serde_json::to_vec_pretty(&value).map_err(io::Error::other)?)?;
-        output.write_all(b"\n")?;
-        output.sync_all()
+        out.write_all(&serde_json::to_vec_pretty(&data).map_err(io::Error::other)?)?;
+        out.write_all(b"\n")?;
+        out.sync_all()
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn snapshot(input:i64,cached:i64,writes:i64,output:i64)->TokenUsageBreakdown{
-        TokenUsageBreakdown{
-            input_tokens:input,cached_input_tokens:cached,
-            cache_write_input_tokens:writes,output_tokens:output,
-            total_tokens:input+output,reasoning_output_tokens:0
+    fn snapshot(i: i64, c: i64, w: i64, o: i64) -> TokenUsageBreakdown {
+        TokenUsageBreakdown {
+            input_tokens: i, cached_input_tokens: c, cache_write_input_tokens: w,
+            output_tokens: o, total_tokens: i + o, reasoning_output_tokens: 0,
         }
     }
     #[test]
-    fn computes_categorized_cost_with_integer_math(){
-        let actual=calculated_nano_usd(
-            Usage{input:2000,cached:500,writes:500,output:1000},"gpt-6-luna"
+    fn calculates_multiple_responses_without_counting_prior_thread_usage() {
+        let mut state = TaskCostState::default();
+        state.start("turn-2".into(), "gpt-5.6-luna".into());
+        state.observe_response("turn-1", "old", "gpt-5.6-luna",
+            Some(&snapshot(900_000, 0, 0, 10_000)));
+        state.observe_response("turn-2", "response-a", "gpt-5.6-luna",
+            Some(&snapshot(1000, 0, 0, 100)));
+        state.observe_response("turn-2", "response-b", "gpt-5.6-luna",
+            Some(&snapshot(1000, 500, 0, 200)));
+        let receipt = state.finish("turn-2", "gpt-5.6-luna", Some(2000), "completed").unwrap();
+        assert_eq!(receipt.responses.len(), 2);
+        assert_eq!(receipt.total.input, 2000);
+        assert_eq!(receipt.total.output, 300);
+        assert_eq!(receipt.nano_usd, Some(650_000));
+    }
+    #[test]
+    fn duplicate_responses_are_idempotent() {
+        let mut state = TaskCostState::default();
+        state.start("x".into(), "gpt-5.6-luna".into());
+        let usage = snapshot(1000, 0, 0, 100);
+        state.observe_response("x", "same-id", "gpt-5.6-luna", Some(&usage));
+        state.observe_response("x", "same-id", "gpt-5.6-luna", Some(&usage));
+        let receipt = state.finish("x", "", None, "completed").unwrap();
+        assert_eq!(receipt.responses.len(), 1);
+        assert_eq!(receipt.total.input, 1000);
+        assert!(state.finish("x", "", None, "completed").is_none());
+    }
+    #[test]
+    fn different_models_use_their_own_rates() {
+        let mut state = TaskCostState::default();
+        state.start("x".into(), "gpt-5.6-luna".into());
+        state.observe_response("x", "a", "gpt-5.6-luna", Some(&snapshot(1000,0,0,0)));
+        state.observe_response("x", "b", "gpt-6-luna", Some(&snapshot(1000,0,0,0)));
+        let receipt = state.finish("x", "", None, "completed").unwrap();
+        assert_eq!(receipt.nano_usd, Some(300_000));
+    }
+    #[test]
+    fn unavailable_usage_and_reconnect_are_not_priced_as_zero() {
+        let mut state = TaskCostState::default();
+        state.start("x".into(), "gpt-5.6-luna".into());
+        state.observe_response("x", "a", "gpt-5.6-luna", None);
+        assert!(state.finish("x", "", None, "failed").unwrap().nano_usd.is_none());
+        state.start("y".into(), "gpt-5.6-luna".into());
+        state.invalidate();
+        state.observe_response("y", "b", "gpt-5.6-luna", Some(&snapshot(5, 0, 0, 0)));
+        assert!(state.finish("y", "", None, "completed").unwrap().nano_usd.is_none());
+    }
+    #[test]
+    fn cached_input_and_output_are_priced_separately() {
+        assert_eq!(
+            calculated_nano_usd(Usage { input: 2000, cached: 500, writes: 500, output: 1000 },
+                "gpt-5.6-luna"),
+            Some(1_635_000)
         );
-        assert_eq!(actual,Some(667_500));
-    }
-    #[test]
-    fn gpt_5_6_luna_uses_its_own_rates(){
-        // 1,000 non-cached input and 1,000 output tokens:
-        // $0.0002 + $0.0012 = $0.0014 = 1,400,000 nano-USD.
-        let usage=Usage{input:1000,cached:0,writes:0,output:1000};
-        assert_eq!(calculated_nano_usd(usage,"gpt-5.6-luna"),Some(1_400_000));
-    }
-    #[test]
-    fn repeated_cumulative_snapshot_does_not_double_charge(){
-        let mut tracker=TaskCostState::default();
-        tracker.start("a".to_string(),"gpt-6-luna".to_string());
-        let s=snapshot(2000,500,0,1000);
-        tracker.observe(&s,"gpt-6-luna");
-        tracker.observe(&s,"gpt-6-luna");
-        let receipt=tracker.finish("a","gpt-6-luna",Some(1500),"completed").unwrap();
-        assert_eq!(receipt.usage.input,2000);
-        assert_eq!(receipt.usage.output,1000);
-        assert!(receipt.cost.is_some());
-        assert!(tracker.finish("a","gpt-6-luna",Some(1500),"completed").is_none());
-    }
-    #[test]
-    fn completion_without_started_event_is_visible_but_not_priced(){
-        let mut tracker=TaskCostState::default();
-        let receipt=tracker.finish("lost-start","gpt-6-luna",Some(11_000),"completed").unwrap();
-        assert!(receipt.cost.is_none());
-        assert!(receipt.label().contains("Time: 0m 11s"));
-        assert!(tracker.finish("lost-start","gpt-6-luna",Some(11_000),"completed").is_none());
-    }
-    #[test]
-    fn missing_usage_and_model_change_are_not_a_zero_cost(){
-        let mut tracker=TaskCostState::default();
-        tracker.start("a".into(),"gpt-6-luna".into());
-        assert!(tracker.finish("a","gpt-6-luna",None,"failed").unwrap().cost.is_none());
-        tracker.start("b".into(),"gpt-6-luna".into());
-        tracker.observe(&snapshot(20,0,0,2),"gpt-6-astra");
-        assert!(tracker.finish("b","gpt-6-astra",None,"interrupted").unwrap().cost.is_none());
     }
 }
