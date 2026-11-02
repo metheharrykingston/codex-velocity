@@ -179,6 +179,14 @@ mod tests {
         assert!(tracker.finish("a","gpt-6-luna",Some(1500),"completed").is_none());
     }
     #[test]
+    fn completion_without_started_event_is_visible_but_not_priced(){
+        let mut tracker=TaskCostState::default();
+        let receipt=tracker.finish("lost-start","gpt-6-luna",Some(11_000),"completed").unwrap();
+        assert!(receipt.cost.is_none());
+        assert!(receipt.label().contains("Time: 0m 11s"));
+        assert!(tracker.finish("lost-start","gpt-6-luna",Some(11_000),"completed").is_none());
+    }
+    #[test]
     fn missing_usage_and_model_change_are_not_a_zero_cost(){
         let mut tracker=TaskCostState::default();
         tracker.start("a".into(),"gpt-6-luna".into());
