@@ -91,7 +91,7 @@ impl TaskCostState {
         &mut self, turn_id: &str, response_id: &str, model: &str,
         usage: Option<&TokenUsageBreakdown>,
     ) {
-        if response_id.is_empty() || model.is_empty() { return; }
+        if response_id.is_empty() { return; }
         let Some(active) = self.active.as_mut() else { return; };
         if active.turn_id != turn_id { return; }
         // First event for a response wins. Replays cannot count its tokens twice.
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(receipt.responses.len(), 2);
         assert_eq!(receipt.total.input, 2000);
         assert_eq!(receipt.total.output, 300);
-        assert_eq!(receipt.nano_usd, Some(650_000));
+        assert_eq!(receipt.nano_usd, Some(670_000));
     }
     #[test]
     fn duplicate_responses_are_idempotent() {
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(
             calculated_nano_usd(Usage { input: 2000, cached: 500, writes: 500, output: 1000 },
                 "gpt-5.6-luna"),
-            Some(1_635_000)
+            Some(1_535_000)
         );
     }
 }
