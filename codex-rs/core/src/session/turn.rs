@@ -3348,6 +3348,7 @@ async fn try_run_sampling_request(
                 sess.record_observed_response_completed(
                     &turn_context,
                     &response_id,
+                    step_context.settings.selected_collaboration_mode().model(),
                     token_usage.as_ref(),
                     usage_metadata.as_ref(),
                 )
