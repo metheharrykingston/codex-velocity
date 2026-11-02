@@ -59,11 +59,21 @@ impl ChatWidget {
                 }
             }
             ServerNotification::ThreadTokenUsageUpdated(notification) => {
-                let model = self.current_model().to_owned();
-                self.task_cost.observe(&notification.token_usage.total, &model);
+                // Cumulative usage is for context/status only, NOT task billing.
                 self.set_token_info(Some(token_usage_info_from_app_server(
                     notification.token_usage,
                 )));
+            }
+            ServerNotification::RawResponseCompleted(notification) => {
+                if !from_replay {
+                    let model = self.current_model().to_owned();
+                    self.task_cost.observe_response(
+                        &notification.turn_id,
+                        &notification.response_id,
+                        &model,
+                        notification.usage.as_ref(),
+                    );
+                }
             }
             ServerNotification::ThreadNameUpdated(notification) => {
                 match ThreadId::from_string(&notification.thread_id) {
