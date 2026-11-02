@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Codex Velocity local TUI: pin the intended default without changing the user's
-# general OpenAI Codex configuration. -m/--model remains an explicit override.
+# Codex Velocity local TUI. ChatGPT authentication may reject GPT-6 Luna
+# during rollout, so use the supported lower-cost GPT-5.6 Luna by default.
+# An explicit --model argument can override this selection.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO_ROOT/codex-rs/target/debug/codex"
@@ -10,4 +11,4 @@ if [ ! -x "$BIN" ]; then
 fi
 export CODEX_HOME="${CODEX_HOME:-$HOME/.codex-source-dev}"
 mkdir -p "$CODEX_HOME"
-exec "$BIN" --no-daemon -c 'model="gpt-6-luna"' "$@"
+exec "$BIN" --no-daemon -c 'model="gpt-5.6-luna"' "$@"
