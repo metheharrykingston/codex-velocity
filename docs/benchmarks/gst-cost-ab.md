@@ -6,7 +6,8 @@ tool selection for the exact same task. No savings are claimed until actual
 task receipts and correct results are compared.
 
 Both runs use GPT-5.6 Luna, same machine, same sample files and the **same
-prompt**. Only the workspace_batch feature flag changes.
+prompt**. Native reconciliation now returns all discrepancy-category totals but
+only 5 example mismatches by default, reducing the result returned to the AI. Only the workspace_batch feature flag changes.
 
 ## 1. Get benchmark and rebuild
 
@@ -22,7 +23,7 @@ prompt**. Only the workspace_batch feature flag changes.
 If that branch is already checked out locally, use git switch (without
 --track), then git pull --ff-only. Never reset/discard local edits.
 
-Tests should report 3 native GST tests and 6 accounting tests. Stop if
+Tests should report 4 native GST tests and 6 accounting tests. Stop if
 compilation fails or tests are filtered to zero.
 
 ## 2. Generate a realistic local data set
