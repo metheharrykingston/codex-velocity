@@ -4194,7 +4194,9 @@ impl Config {
 
         let forced_login_method = cfg.forced_login_method;
 
-        let model = model.or(cfg.model);
+        // Codex Velocity defaults to the lower-cost Luna model when neither the
+        // invocation nor user configuration selects a different model.
+        let model = model.or(cfg.model).or_else(|| Some("gpt-6-luna".to_string()));
         let notices = cfg.notice.unwrap_or_default();
         let service_tier = match service_tier_override {
             Some(Some(service_tier)) => Some(service_tier),
