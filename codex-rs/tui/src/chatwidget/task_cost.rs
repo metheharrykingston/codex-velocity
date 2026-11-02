@@ -37,6 +37,7 @@ fn price_for(model:&str)->Option<Rate> {
     }
     // Standard, short-context API rates: USD microdollars per 1M tokens (2026-11-01).
     match model {
+        "gpt-5.6-luna"=>Some(Rate{input:200_000,cached:20_000,writes:250_000,output:1_200_000}),
         "gpt-6-luna"=>Some(Rate{input:100_000,cached:10_000,writes:125_000,output:500_000}),
         "gpt-6.1-sol"=>Some(Rate{input:2_000_000,cached:100_000,writes:2_500_000,output:10_000_000}),
         "gpt-6.1-terra"=>Some(Rate{input:1_000_000,cached:50_000,writes:1_250_000,output:5_000_000}),
@@ -164,6 +165,13 @@ mod tests {
             Usage{input:2000,cached:500,writes:500,output:1000},"gpt-6-luna"
         );
         assert_eq!(actual,Some(667_500));
+    }
+    #[test]
+    fn gpt_5_6_luna_uses_its_own_rates(){
+        // 1,000 non-cached input and 1,000 output tokens:
+        // $0.0002 + $0.0012 = $0.0014 = 1,400,000 nano-USD.
+        let usage=Usage{input:1000,cached:0,writes:0,output:1000};
+        assert_eq!(calculated_nano_usd(usage,"gpt-5.6-luna"),Some(1_400_000));
     }
     #[test]
     fn repeated_cumulative_snapshot_does_not_double_charge(){
