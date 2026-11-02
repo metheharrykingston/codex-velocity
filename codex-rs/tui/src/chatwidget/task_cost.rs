@@ -52,9 +52,18 @@ fn price_for(model: &str) -> Option<Rate> {
     }
 }
 fn calculated_nano_usd(usage: Usage, model: &str) -> Option<i128> {
-    let rate = price_for(model)?;
+    let mut rate = price_for(model)?;
     if !usage.valid() || [rate.input, rate.cached, rate.writes, rate.output]
         .iter().any(|value| *value < 0) { return None; }
+    // OpenAI's standard long-context price applies to the full request
+    // once its input exceeds 272k tokens. An explicit catalog override is
+    // already the user's rate for the request, so don't multiply it twice.
+    if usage.input > 272_000 && std::env::var_os("CODEX_TASK_COST_PRICES").is_none() {
+        rate.input = rate.input.checked_mul(2)?;
+        rate.cached = rate.cached.checked_mul(2)?;
+        rate.writes = rate.writes.checked_mul(2)?;
+        rate.output = rate.output.checked_mul(3)?.checked_div(2)?;
+    }
     let plain = usage.input.checked_sub(usage.cached)?.checked_sub(usage.writes)?;
     let mut numerator = 0_i128;
     for (count, price) in [
@@ -273,6 +282,11 @@ mod tests {
         state.invalidate();
         state.observe_response("y", "b", "gpt-5.6-luna", Some(&snapshot(5, 0, 0, 0)));
         assert!(state.finish("y", "", None, "completed").unwrap().nano_usd.is_none());
+    }
+    #[test]
+    fn long_context_uses_higher_standard_rates() {
+        let usage = Usage { input: 273_000, cached: 0, writes: 0, output: 0 };
+        assert_eq!(calculated_nano_usd(usage, "gpt-5.6-luna"), Some(109_200_000));
     }
     #[test]
     fn cached_input_and_output_are_priced_separately() {
