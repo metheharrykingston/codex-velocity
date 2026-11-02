@@ -1246,6 +1246,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                 thread_id: conversation_id.to_string(),
                 turn_id: event_turn_id,
                 response_id: raw_response_completed_event.response_id,
+                model: raw_response_completed_event.model,
                 usage: raw_response_completed_event.token_usage.map(Into::into),
                 usage_metadata: raw_response_completed_event.usage_metadata.map(Into::into),
             };
