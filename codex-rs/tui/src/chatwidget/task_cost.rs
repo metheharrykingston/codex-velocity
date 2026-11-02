@@ -3,6 +3,7 @@ use codex_app_server_protocol::TokenUsageBreakdown;
 use std::io::{self, Write};
 use std::fs::OpenOptions;
 use std::path::PathBuf;
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Default, Debug)]
 struct Usage { input:i64, cached:i64, writes:i64, output:i64 }
@@ -61,6 +62,7 @@ struct Active { id:String, model:String, usage:Usage, seen:bool, invalid:bool }
 pub(super) struct TaskCostState {
     last_total:Option<Usage>,
     active:Option<Active>,
+    finished_ids:HashSet<String>,
 }
 impl TaskCostState {
     pub(super) fn reset(&mut self){*self=Self::default();}
@@ -85,8 +87,18 @@ impl TaskCostState {
     }
     pub(super) fn finish(&mut self,id:&str,model:&str,elapsed_ms:Option<i64>,
       status:&'static str)->Option<Receipt>{
-        if self.active.as_ref()?.id!=id {return None;}
-        let t=self.active.take()?;
+        if !self.finished_ids.insert(id.to_owned()) { return None; }
+        // Still render an unavailable-cost receipt if a start notification was
+        // missed (for example after a reconnect). Never silently omit the UI row.
+        let missing = || Receipt {
+            id:id.to_owned(), model:model.to_owned(), usage:Usage::default(),
+            elapsed_ms, status, cost:None,
+        };
+        let Some(t)=self.active.take() else { return Some(missing()); };
+        if t.id!=id {
+            self.active=Some(t);
+            return Some(missing());
+        }
         let cost=if t.invalid || !t.seen || t.model!=model{None}
           else{calculated_nano_usd(t.usage,&t.model)};
         Some(Receipt{id:t.id,model:t.model,usage:t.usage,elapsed_ms,status,cost})
