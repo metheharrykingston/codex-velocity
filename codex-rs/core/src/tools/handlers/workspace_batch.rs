@@ -1,5 +1,6 @@
 //! Bounded read-only workspace batching. Every filesystem operation uses the
 //! selected executor's sandbox-aware filesystem rather than std::fs or a shell.
+mod business_functions;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
@@ -132,6 +133,8 @@ struct Operation {
     #[serde(default)]
     suffix: Option<String>,
     #[serde(default)]
+    compare_path: Option<String>,
+    #[serde(default)]
     start_line: Option<usize>,
     #[serde(default)]
     max_lines: Option<usize>,
@@ -211,6 +214,19 @@ async fn execute(
 ) -> Result<Value, String> {
     let path = resolve_path(cwd, &operation.path)?;
     match operation.kind.as_str() {
+        "list_business_functions" => Ok(business_functions::catalog()),
+        "gst_invoice_precheck" => {
+            let csv = read_limited(fs, &path, sandbox).await?;
+            business_functions::invoice_precheck(&csv)
+        }
+        "gst_invoice_reconcile" => {
+            let other = operation.compare_path.as_deref()
+                .ok_or("gst_invoice_reconcile requires compare_path")?;
+            let other_path = resolve_path(cwd, other)?;
+            let books = read_limited(fs, &path, sandbox).await?;
+            let compared = read_limited(fs, &other_path, sandbox).await?;
+            business_functions::invoice_reconcile(&books, &compared)
+        }
         "list_directory" => {
             let mut entries = fs
                 .read_directory(&path, Some(sandbox))
@@ -347,6 +363,9 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
                         json!("read_file"),
                         json!("search_text"),
                         json!("find_files"),
+                        json!("list_business_functions"),
+                        json!("gst_invoice_precheck"),
+                        json!("gst_invoice_reconcile"),
                     ],
                     Some("Read-only native operation".to_string()),
                 ),
@@ -368,6 +387,12 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
                 "suffix".to_string(),
                 JsonSchema::string(Some(
                     "Optional filename suffix for find_files, such as .rs".to_string(),
+                )),
+            ),
+            (
+                "compare_path".to_string(),
+                JsonSchema::string(Some(
+                    "Second relative, sandboxed CSV file for gst_invoice_reconcile".to_string(),
                 )),
             ),
             (
@@ -407,7 +432,7 @@ impl ToolExecutor<ToolInvocation> for WorkspaceBatchHandler {
         }
         ToolSpec::Function(ResponsesApiTool {
             name: "workspace_batch".to_string(),
-            description: "Inspect multiple workspace files or directories in one native sandboxed call. Supports list_directory, read_file, search_text and find_files; no shell subprocess. Output is bounded. No writes.".to_string(),
+            description: "Independent, read-only native functions. File inspection: list_directory, read_file, search_text, find_files. GST document functions: list_business_functions, gst_invoice_precheck, gst_invoice_reconcile. Choose functions dynamically based on task and results; no fixed workflow. Sandboxed reads; no filing or writes.".to_string(),
             strict: false,
             defer_loading: None,
             parameters: JsonSchema::object(properties, Some(vec!["operations".to_string()]), Some(false.into())),
