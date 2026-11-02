@@ -43,17 +43,43 @@ subscription invoice. It must not claim to capture paid third-party services.
 - A turn resumed midway cannot guarantee complete historic usage.
 - Receipts save only IDs, usage and timing, never tax documents or prompt text.
 
-## Local test
+## Local build and live validation
+
+On an existing local checkout:
 
     cd ~/Downloads/codex-upstream-38234
+    git status -sb
     git fetch origin
-    git switch --track origin/feat/task-cost-ledger
+    git switch feat/task-cost-ledger
+    git pull --ff-only origin feat/task-cost-ledger
+    grep -n 'mod task_cost' codex-rs/tui/src/chatwidget.rs
     cd codex-rs
-    cargo fmt --package codex-tui
-    cargo test -p codex-tui task_cost -j 2
+    cargo fmt --package codex-tui --check
+    cargo test -p codex-tui --lib chatwidget::task_cost::tests -j 2
     cargo build -p codex-cli --bin codex -j 2
 
-Then launch Codex normally with the desired model and finish one simple task.
-The receipt appears after the task and in $CODEX_HOME/task-costs/.
+IMPORTANT: The test command must report **at least four** passing task-cost
+tests, not "0 tests" with thousands filtered out. If it reports zero, the
+local checkout is not using this source, or tests did not get compiled.
+
+To launch using **GPT-6 Luna** even if an older model is saved in the
+isolated Codex config, open a real interactive terminal (no heredoc):
+
+    cd ~/Downloads/codex-playground
+    bash ~/Downloads/codex-upstream-38234/scripts/codex-velocity.sh \
+      -c 'features.lite_workspace_batch=true'
+
+This script launches the Rust executable from this checkout; it does not rely
+on an older global `codex` install. The fork's core configuration also defaults
+to `gpt-6-luna` when neither CLI nor user config specifies another model.
+The script overrides an old saved default for this launch, while a deliberate
+`--model` selection can still change models.
+
+After one simple task, the TUI should show a receipt immediately after
+completion, and JSON will be written to $CODEX_HOME/task-costs/ or
+~/.codex-source-dev/task-costs/ by the launch script.
+
+This does **not** guarantee an exact invoice charge when the account uses
+a ChatGPT subscription rather than standard metered API pricing.
 
 Source: https://developers.openai.com/api/docs/pricing
