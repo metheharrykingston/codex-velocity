@@ -168,7 +168,7 @@ pub(super) fn invoice_precheck(data: &str) -> Result<Value, String> {
         "note": "Basic data quality checks only, not GST legal validation or filing"
     }))
 }
-pub(super) fn invoice_reconcile(books: &str, comparison: &str) -> Result<Value, String> {
+pub(super) fn invoice_reconcile(books: &str, comparison: &str, example_limit: usize) -> Result<Value, String> {
     let left = parse_invoices(books)?;
     let right = parse_invoices(comparison)?;
     if left.issue_count != 0 || right.issue_count != 0 {
@@ -185,19 +185,25 @@ pub(super) fn invoice_reconcile(books: &str, comparison: &str) -> Result<Value, 
     let mut mismatches = Vec::new();
     let mut mismatch_count = 0usize;
     let mut matched = 0usize;
+    let mut missing_in_comparison = 0usize;
+    let mut missing_in_books = 0usize;
+    let mut taxable_value_mismatches = 0usize;
+    let example_limit = example_limit.min(MAX_ISSUES);
     for invoice in &left.invoices {
         left_ids.insert(invoice.key.as_str());
         match lookup.get(invoice.key.as_str()) {
             None => {
                 mismatch_count += 1;
-                if mismatches.len() < MAX_ISSUES {
+                missing_in_comparison += 1;
+                if mismatches.len() < example_limit {
                     mismatches.push(json!({"identity": invoice.key, "books_row": invoice.row,
                         "difference": "missing in comparison"}));
                 }
             }
             Some(other) if other.taxable_paise != invoice.taxable_paise => {
                 mismatch_count += 1;
-                if mismatches.len() < MAX_ISSUES {
+                taxable_value_mismatches += 1;
+                if mismatches.len() < example_limit {
                     mismatches.push(json!({
                         "identity": invoice.key, "books_row": invoice.row,
                         "comparison_row": other.row,
@@ -213,7 +219,8 @@ pub(super) fn invoice_reconcile(books: &str, comparison: &str) -> Result<Value, 
     for item in &right.invoices {
         if !left_ids.contains(item.key.as_str()) {
             mismatch_count += 1;
-            if mismatches.len() < MAX_ISSUES {
+            missing_in_books += 1;
+            if mismatches.len() < example_limit {
                 mismatches.push(json!({"identity": item.key, "comparison_row": item.row,
                     "difference": "missing in books"}));
             }
@@ -222,7 +229,10 @@ pub(super) fn invoice_reconcile(books: &str, comparison: &str) -> Result<Value, 
     Ok(json!({
         "function": "gst_invoice_reconcile", "complete": true,
         "matched": matched, "mismatch_count": mismatch_count,
-        "mismatches": mismatches, "mismatches_truncated": mismatch_count > MAX_ISSUES,
+        "missing_in_comparison": missing_in_comparison,
+        "missing_in_books": missing_in_books,
+        "taxable_value_mismatches": taxable_value_mismatches,
+        "mismatches": mismatches, "mismatches_truncated": mismatch_count > example_limit,
         "books_taxable_inr": paise_string(left.total_paise),
         "comparison_taxable_inr": paise_string(right.total_paise),
         "ready_for_portal_submission": false
@@ -250,9 +260,28 @@ mod tests {
         let b = format!(
             "invoice_number,supplier_gstin,taxable_value\nA,{GSTIN},100.00\nB,{GSTIN},46.00\n"
         );
-        let result = invoice_reconcile(&a, &b).unwrap();
+        let result = invoice_reconcile(&a, &b, 5).unwrap();
         assert_eq!(result["matched"], 1);
         assert_eq!(result["mismatch_count"], 1);
+        assert_eq!(result["taxable_value_mismatches"], 1);
+        assert_eq!(result["missing_in_comparison"], 0);
+        assert_eq!(result["missing_in_books"], 0);
+    }
+    #[test]
+    fn limits_returned_mismatch_samples_without_losing_counts() {
+        let a = format!(
+            "invoice_number,supplier_gstin,taxable_value\nA,{GSTIN},100.00\nB,{GSTIN},200.00\nC,{GSTIN},300.00\n"
+        );
+        let b = format!(
+            "invoice_number,supplier_gstin,taxable_value\nA,{GSTIN},110.00\nB,{GSTIN},220.00\nD,{GSTIN},400.00\n"
+        );
+        let result = invoice_reconcile(&a, &b, 1).unwrap();
+        assert_eq!(result["mismatch_count"], 4);
+        assert_eq!(result["missing_in_comparison"], 1);
+        assert_eq!(result["missing_in_books"], 1);
+        assert_eq!(result["taxable_value_mismatches"], 2);
+        assert_eq!(result["mismatches"].as_array().unwrap().len(), 1);
+        assert_eq!(result["mismatches_truncated"], true);
     }
     #[test]
     fn handles_quoted_csv_and_rejects_nondecimal_money() {
