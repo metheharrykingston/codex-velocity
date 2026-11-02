@@ -15,7 +15,8 @@ input tokens, cached input tokens, cache-write tokens, output tokens and cost in
 ## Rates
 
 The built-in prices are OpenAI API Standard, short-context, published
-2026-11-01, for gpt-6-luna, gpt-6.1-sol, gpt-6.1-terra and gpt-6-astra.
+2026-11-01, for gpt-5.6-luna, gpt-6-luna, gpt-6.1-sol, gpt-6.1-terra and
+gpt-6-astra.
 Pricing is per 1 million tokens. Output includes reasoning tokens (do not
 count reasoning again).
 
@@ -62,8 +63,9 @@ IMPORTANT: The test command must report **at least four** passing task-cost
 tests, not "0 tests" with thousands filtered out. If it reports zero, the
 local checkout is not using this source, or tests did not get compiled.
 
-To launch using **GPT-6 Luna** even if an older model is saved in the
-isolated Codex config, open a real interactive terminal (no heredoc):
+To launch with **GPT-5.6 Luna** for ChatGPT account authentication, even
+if an older model is saved in the isolated Codex config, open a real
+interactive terminal (no heredoc):
 
     cd ~/Downloads/codex-playground
     bash ~/Downloads/codex-upstream-38234/scripts/codex-velocity.sh \
@@ -71,7 +73,10 @@ isolated Codex config, open a real interactive terminal (no heredoc):
 
 This script launches the Rust executable from this checkout; it does not rely
 on an older global `codex` install. The fork's core configuration also defaults
-to `gpt-6-luna` when neither CLI nor user config specifies another model.
+to `gpt-5.6-luna` when neither CLI nor user config specifies another model.
+GPT-6 Luna may be selected explicitly with `--model gpt-6-luna` when the
+account or API key is permitted to use it. A ChatGPT account that rejects that
+model must not be forced to use it.
 The script overrides an old saved default for this launch, while a deliberate
 `--model` selection can still change models.
 
@@ -80,6 +85,12 @@ completion, and JSON will be written to $CODEX_HOME/task-costs/ or
 ~/.codex-source-dev/task-costs/ by the launch script.
 
 This does **not** guarantee an exact invoice charge when the account uses
-a ChatGPT subscription rather than standard metered API pricing.
+a ChatGPT subscription rather than standard metered API pricing. A model
+rejected before execution produces no reported token usage, so the receipt
+correctly shows cost unavailable and zero observed tokens rather than an
+invented zero-dollar invoice. GPT-5.6 Luna uses $0.20 input, $0.02 cached
+input and $1.20 output per million tokens; its 30-minute cache-write rate
+is $0.25 per million tokens. Higher-context bands require the correct pricing
+configuration.
 
 Source: https://developers.openai.com/api/docs/pricing
