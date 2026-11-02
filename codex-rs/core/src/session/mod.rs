@@ -5342,6 +5342,7 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         response_id: &str,
+        model: &str,
         usage: Option<&TokenUsage>,
         usage_metadata: Option<&ResponseUsageMetadata>,
     ) {
@@ -5349,6 +5350,7 @@ impl Session {
             turn_context,
             EventMsg::RawResponseCompleted(RawResponseCompletedEvent {
                 response_id: response_id.to_string(),
+                model: Some(model.to_string()),
                 token_usage: usage.cloned(),
                 usage_metadata: usage_metadata.cloned(),
             }),
