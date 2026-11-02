@@ -38,7 +38,6 @@ Validation in the development checkout:
     git fetch origin
     git switch --track origin/feat/response-accounting-native-functions
     cd codex-rs
-    cargo fmt --all --check
     cargo test -p codex-tui --lib chatwidget::task_cost::tests -j 2
     cargo test -p codex-core --lib business_functions -j 2
     cargo build -p codex-cli --bin codex -j 2
