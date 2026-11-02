@@ -66,11 +66,12 @@ impl ChatWidget {
             }
             ServerNotification::RawResponseCompleted(notification) => {
                 if !from_replay {
-                    let model = self.current_model().to_owned();
+                    // Use the model captured by core for this response, not the
+                    // UI's latest selection (which may have changed since sampling).
                     self.task_cost.observe_response(
                         &notification.turn_id,
                         &notification.response_id,
-                        &model,
+                        notification.model.as_deref().unwrap_or(""),
                         notification.usage.as_ref(),
                     );
                 }
