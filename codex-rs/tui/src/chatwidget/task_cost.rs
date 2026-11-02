@@ -19,11 +19,13 @@ impl Usage {
         self.input >= 0 && self.cached >= 0 && self.writes >= 0 && self.output >= 0
             && self.cached.checked_add(self.writes).is_some_and(|v| v <= self.input)
     }
-    fn add(&mut self, value: Self) {
-        self.input = self.input.saturating_add(value.input);
-        self.cached = self.cached.saturating_add(value.cached);
-        self.writes = self.writes.saturating_add(value.writes);
-        self.output = self.output.saturating_add(value.output);
+    fn add(&mut self, value: Self) -> bool {
+        let Some(input) = self.input.checked_add(value.input) else { return false; };
+        let Some(cached) = self.cached.checked_add(value.cached) else { return false; };
+        let Some(writes) = self.writes.checked_add(value.writes) else { return false; };
+        let Some(output) = self.output.checked_add(value.output) else { return false; };
+        *self = Self { input, cached, writes, output };
+        true
     }
 }
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -54,12 +56,19 @@ fn calculated_nano_usd(usage: Usage, model: &str) -> Option<i128> {
     if !usage.valid() || [rate.input, rate.cached, rate.writes, rate.output]
         .iter().any(|value| *value < 0) { return None; }
     let plain = usage.input.checked_sub(usage.cached)?.checked_sub(usage.writes)?;
-    let numerator = i128::from(plain) * i128::from(rate.input)
-        + i128::from(usage.cached) * i128::from(rate.cached)
-        + i128::from(usage.writes) * i128::from(rate.writes)
-        + i128::from(usage.output) * i128::from(rate.output);
+    let mut numerator = 0_i128;
+    for (count, price) in [
+        (plain, rate.input),
+        (usage.cached, rate.cached),
+        (usage.writes, rate.writes),
+        (usage.output, rate.output),
+    ] {
+        numerator = numerator.checked_add(
+            i128::from(count).checked_mul(i128::from(price))?
+        )?;
+    }
     // 1 micro-USD per 1M tokens = 1 nano-USD per 1000 tokens.
-    Some((numerator + 500) / 1000)
+    Some(numerator.checked_add(500)? / 1000)
 }
 
 #[derive(Clone, Debug)]
@@ -116,7 +125,7 @@ impl TaskCostState {
         for item in responses.values() {
             match item.usage {
                 Some(usage) => {
-                    total.add(usage);
+                    if !total.add(usage) { priced = false; }
                     match calculated_nano_usd(usage, &item.model) {
                         Some(amount) => match cost.checked_add(amount) {
                             Some(sum) => cost = sum,
