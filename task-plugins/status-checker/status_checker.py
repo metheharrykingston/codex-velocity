@@ -152,12 +152,14 @@ def begin(name: str, payload: dict[str, Any]) -> dict[str, Any]:
     deadline = time.monotonic() + 4
     while time.monotonic() < deadline:
         current = read_status(folder)
+        if current["monitor_state"] == "ERROR":
+            raise ValueError(current.get("monitor_error", "watcher failed to start"))
         if current["monitor_state"] != "STARTING":
             return status(job_id)
         if watcher.poll() is not None:
-            break
+            raise ValueError("watcher exited before startup completed")
         time.sleep(0.05)
-    return status(job_id)
+    raise ValueError("watcher did not acknowledge startup")
 
 
 def daemon(job_id: str) -> None:
