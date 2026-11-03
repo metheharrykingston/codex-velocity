@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "distribution": "bundled-with-codex-velocity",
+  "note": "Manifest catalog for built-in task plugins. This file is not yet automatically consumed by the Codex tool router.",
+  "plugins": [
+    {
+      "id": "core.job-status-checker",
+      "category": "execution",
+      "manifest": "status-checker/manifest.json",
+      "entrypoint": "status-checker/status_checker.py"
+    }
+  ]
+}
