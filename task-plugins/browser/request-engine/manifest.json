@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "browser.request-engine",
+  "display_name": "Browser Request Engine",
+  "version": "0.1.0",
+  "category": "browser",
+  "distribution": "bundled",
+  "installation_required": false,
+  "summary": "Record redacted HTTP request shapes; execute a validated read-first HTTP request graph without a browser, or use optional Playwright fallback.",
+  "entrypoints": {
+    "linux": "scripts/velocity-browser.sh",
+    "run": "request_engine.py",
+    "record": "record.mjs",
+    "benchmark": "benchmark.py"
+  },
+  "runtime": {
+    "api": "python3-stdlib",
+    "browser": "node20+ with optional playwright package and Chromium provisioned"
+  },
+  "capabilities": [
+    "http.capture.redacted",
+    "http.replay.verified",
+    "http.parameterize",
+    "browser.fallback",
+    "execution.compare"
+  ],
+  "modes": [
+    "api",
+    "browser",
+    "hybrid"
+  ],
+  "permissions": {
+    "origins": "explicit exact --allow-origin match",
+    "writes": "--allow-write for non-GET/HEAD API operations",
+    "credentials": "injected only from environment",
+    "playwright": "only if installed"
+  },
+  "security": [
+    "No cookies, tokens, query values or bodies in recording",
+    "No automatic cross-origin redirects during HTTP replay",
+    "Never retry potentially committed writes through browser fallback",
+    "Explicit verification rules required for successful job result",
+    "Local trusted journey module only; no remote arbitrary code loading"
+  ],
+  "monitoring": {
+    "plugin": "core.job-status-checker",
+    "job_start": "use existing Codex approval-controlled command tool",
+    "status": "native velocity_jobs tool"
+  },
+  "limitations": [
+    "Not an automatic backend API reverse-engineer",
+    "No auto-generated authenticated replay from a recording",
+    "Browser adapter requires Playwright provisioned separately",
+    "No job scheduler / live TUI status renderer",
+    "Cross-origin subresources blocked by browser adapter"
+  ]
+}
