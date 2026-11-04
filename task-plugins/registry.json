@@ -8,6 +8,13 @@
       "category": "execution",
       "manifest": "status-checker/manifest.json",
       "entrypoint": "status-checker/status_checker.py"
+    },
+    {
+      "id": "browser.request-engine",
+      "category": "browser",
+      "manifest": "browser/request-engine/manifest.json",
+      "entrypoint": "browser/request-engine/request_engine.py",
+      "optional_browser_adapter": "browser/request-engine/browser_adapter.mjs"
     }
   ]
 }
