@@ -57,7 +57,7 @@ fn arguments_for_job(args: &JobArgs) -> Result<Vec<String>, String> {
                 return Err("watch pid must be >= 2".into());
             }
             let name = args.name.as_deref().ok_or("watch requires name")?.trim();
-            if name.is_empty() || name.len() > 100 || name.contains(['\n', '\r', '\0']) {
+            if name.is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
                 return Err("watch name must contain 1-100 characters without control line breaks".into());
             }
             argv.extend([
