@@ -222,8 +222,15 @@ impl VelocityJobsHandler {
             })?;
             let total = entries.len();
             let recent = entries.split_off(total.saturating_sub(MAX_JOBS));
+            let launcher = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/velocity-job-status.sh")
+                .canonicalize()
+                .ok()
+                .map(|path| path.to_string_lossy().into_owned());
             data = json!({"jobs": recent, "total_jobs": total,
-                "truncated": total > MAX_JOBS});
+                "truncated": total > MAX_JOBS,
+                "bundled_launcher": launcher,
+                "launch_policy": "Use normal approval-controlled exec_command to start jobs with the bundled launcher; this tool cannot run commands."});
         }
         Ok(boxed_tool_output(VelocityJobsOutput(json!({
             "ok": true,
