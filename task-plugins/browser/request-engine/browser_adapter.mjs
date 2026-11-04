@@ -5,12 +5,18 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 function args(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i += 2) {
+  const out = { allowWrite: false };
+  for (let i = 0; i < argv.length;) {
+    if (argv[i] === "--allow-write") {
+      out.allowWrite = true;
+      i++;
+      continue;
+    }
     if (!["--origin", "--journey"].includes(argv[i]) || !argv[i + 1]) {
       throw new Error("expected --origin and --journey");
     }
     out[argv[i].slice(2)] = argv[i + 1];
+    i += 2;
   }
   if (!out.origin || !out.journey) throw new Error("missing origin or journey");
   return out;
@@ -25,7 +31,7 @@ async function readStdin() {
 }
 
 async function main() {
-  const { origin, journey } = args(process.argv.slice(2));
+  const { origin, journey, allowWrite } = args(process.argv.slice(2));
   const url = new URL(origin);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password
     || url.search || url.hash || !["", "/"].includes(url.pathname)) {
@@ -40,7 +46,9 @@ async function main() {
     context.setDefaultTimeout(15000);
     // Prevent any destination outside the explicitly authorized origin.
     await context.route("**/*", async route => {
-      if (new URL(route.request().url()).origin === url.origin) {
+      const req = route.request();
+      if (new URL(req.url()).origin === url.origin
+        && (allowWrite || ["GET", "HEAD"].includes(req.method()))) {
         await route.continue();
       } else {
         await route.abort("blockedbyclient");
