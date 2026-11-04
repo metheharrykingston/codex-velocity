@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "ecommerce.monthly-order-summary",
+  "origin": "http://127.0.0.1:8765",
+  "browser_journey": "journey.mjs",
+  "steps": [
+    {
+      "id": "lookup",
+      "method": "GET",
+      "path": "/api/batches/{{input.month}}",
+      "expect_status": 200,
+      "extract": {
+        "batch_id": "data.batch_id"
+      }
+    },
+    {
+      "id": "summary",
+      "method": "GET",
+      "path": "/api/batches/{{steps.lookup.batch_id}}/summary",
+      "expect_status": 200,
+      "extract": {
+        "orders": "data.orders",
+        "net_cents": "data.net_cents"
+      }
+    }
+  ],
+  "output": {
+    "batch_id": "{{steps.lookup.batch_id}}",
+    "orders": "{{steps.summary.orders}}",
+    "net_cents": "{{steps.summary.net_cents}}"
+  },
+  "verify": {
+    "batch_id": "batch_oct2026",
+    "orders": 17,
+    "net_cents": 882000
+  }
+}
