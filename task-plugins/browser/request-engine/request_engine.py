@@ -129,10 +129,37 @@ def validate_recipe(recipe: dict, authorized_origin: str) -> tuple[str, list[dic
 def verified(result: dict, checks: dict) -> None:
     if not isinstance(checks, dict) or not checks:
         raise JobError("recipe must contain nonempty verification rules")
-    for field, expected in checks.items():
+    for field, rule in checks.items():
         actual = get_path(result, field)
-        if actual != expected:
-            raise JobError(f"verification failed for {field}: expected {expected!r}, got {actual!r}")
+        if isinstance(rule, dict):
+            if not rule or set(rule) - {"equals", "type", "nonempty", "min", "max"}:
+                raise JobError("invalid verification rule")
+            if "type" in rule:
+                kind = rule["type"]
+                valid = {
+                    "string": type(actual) is str,
+                    "integer": type(actual) is int,
+                    "number": type(actual) in (int, float),
+                    "boolean": type(actual) is bool,
+                    "object": type(actual) is dict,
+                    "array": type(actual) is list,
+                }.get(kind, False)
+                if not valid:
+                    raise JobError(f"verification failed for {field}: type")
+            if "nonempty" in rule and rule["nonempty"] and not actual:
+                raise JobError(f"verification failed for {field}: empty")
+            if "equals" in rule and actual != rule["equals"]:
+                raise JobError(f"verification failed for {field}: expected value")
+            for constraint in ("min", "max"):
+                if constraint in rule:
+                    if type(actual) not in (int, float) or type(rule[constraint]) not in (int, float):
+                        raise JobError("min/max verification requires numeric values")
+                    if (constraint == "min" and actual < rule[constraint]) or (
+                        constraint == "max" and actual > rule[constraint]
+                    ):
+                        raise JobError(f"verification failed for {field}: {constraint}")
+        elif actual != rule:
+            raise JobError(f"verification failed for {field}: expected value")
 
 
 def request_step(origin: str, step: dict, context: dict, allow_write: bool) -> dict:
@@ -253,6 +280,8 @@ def run(recipe_path: Path, inputs: dict, authorized_origin: str, mode: str,
     history = []
     actual_mode = mode
     if mode == "browser":
+        if not allow_write and any(step.get("method", "GET").upper() not in SAFE_METHODS for step in steps):
+            raise JobError("browser mode for a mutating recipe requires --allow-write")
         output = browser_run(recipe_path, recipe, inputs, origin)
     elif mode == "api":
         output, history = api_run(recipe, inputs, origin, allow_write)
