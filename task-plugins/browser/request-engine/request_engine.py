@@ -310,6 +310,17 @@ def run(recipe_path: Path, inputs: dict, authorized_origin: str, mode: str,
     }
 
 
+def save_private_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        json.dump(payload, file, indent=2)
+        file.write("\n")
+    if os.name == "posix":
+        os.chmod(path, 0o600)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recipe", type=Path, required=True)
@@ -323,8 +334,7 @@ def main() -> int:
         result = run(args.recipe.resolve(strict=True), load_json(args.input),
                      args.allow_origin, args.mode, args.allow_write)
         if args.out:
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+            save_private_json(args.out, result)
         print(json.dumps(result))
         return 0
     except (JobError, OSError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
