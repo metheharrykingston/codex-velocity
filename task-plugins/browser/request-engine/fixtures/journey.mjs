@@ -6,7 +6,7 @@ export default async function run(page, _inputs) {
   await page.waitForFunction(() => {
     const text = document.querySelector("#summary")?.textContent ?? "";
     return text.startsWith("{");
-  }, { timeout: 12000 });
+  }, null, { timeout: 12000 });
   const data = JSON.parse(await display.textContent());
   return { batch_id: data.batch_id, orders: data.orders, net_cents: data.net_cents };
 }
