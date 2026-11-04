@@ -29,3 +29,41 @@ jobs:
           node --check task-plugins/browser/request-engine/fixtures/journey.mjs
       - name: Check script launcher syntax
         run: bash -n scripts/velocity-browser.sh
+  playwright-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Provision browser runner once for CI
+        run: |
+          npm install --prefix task-plugins/browser/request-engine --no-save --no-package-lock playwright
+          task-plugins/browser/request-engine/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run authorized local fixture
+        run: |
+          python3 task-plugins/browser/request-engine/fixtures/mock_portal.py --port 8765 > /tmp/velocity-fixture.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8765/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/ > /dev/null
+      - name: Verify browser, API, and hybrid parity
+        run: |
+          python3 task-plugins/browser/request-engine/benchmark.py \
+            --recipe task-plugins/browser/request-engine/fixtures/recipe.json \
+            --input task-plugins/browser/request-engine/fixtures/input.json \
+            --allow-origin http://127.0.0.1:8765 \
+            --rounds 2 --out /tmp/velocity-browser-benchmark.json
+          python3 -c 'import json; r=json.load(open("/tmp/velocity-browser-benchmark.json")); assert r["equal_verified_results"], r'
+      - name: Verify redacted Playwright capture
+        run: |
+          node task-plugins/browser/request-engine/record.mjs \
+            --origin http://127.0.0.1:8765 \
+            --journey "$(pwd)/task-plugins/browser/request-engine/fixtures/journey.mjs" \
+            --out /tmp/velocity-request-capture.json
+          python3 -c 'import json; r=json.load(open("/tmp/velocity-request-capture.json")); assert r["redacted"] and len(r["requests"]) >= 2; assert all("authorization" not in x and "body" not in x for x in r["requests"])'
