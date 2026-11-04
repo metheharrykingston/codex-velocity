@@ -36,6 +36,7 @@ mod view_image;
 pub(crate) mod view_image_spec;
 mod wait_for_environment;
 mod workspace_batch;
+mod velocity_jobs;
 
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
@@ -88,6 +89,7 @@ pub use view_image::ViewImageHandler;
 pub(crate) use wait_for_environment::WaitForEnvironmentHandler;
 pub use wait_for_environment::WaitForEnvironmentToolConfig;
 pub use workspace_batch::WorkspaceBatchHandler;
+pub use velocity_jobs::VelocityJobsHandler;
 
 pub(crate) fn parse_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
 where
