@@ -67,7 +67,7 @@ async function main() {
         status: null,
         count: 1
       };
-      const key = JSON.stringify([item.method, item.pathname, item.query_keys]);
+      const key = JSON.stringify([item.method, url.pathname, item.query_keys]);
       const previous = seen.get(key);
       if (previous) previous.count++;
       else {
