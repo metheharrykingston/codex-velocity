@@ -247,7 +247,7 @@ def api_run(recipe: dict, inputs: dict, origin: str, allow_write: bool) -> tuple
     return output, history
 
 
-def browser_run(recipe_path: Path, recipe: dict, inputs: dict, origin: str) -> dict:
+def browser_run(recipe_path: Path, recipe: dict, inputs: dict, origin: str, allow_write: bool = False) -> dict:
     journey = recipe.get("browser_journey")
     if not isinstance(journey, str) or not journey.endswith(".mjs"):
         raise JobError("browser_journey must be a local .mjs file")
@@ -256,8 +256,11 @@ def browser_run(recipe_path: Path, recipe: dict, inputs: dict, origin: str) -> d
     if not target.is_relative_to(folder) or not target.is_file():
         raise JobError("browser_journey must be a file inside recipe directory")
     adapter = Path(__file__).with_name("browser_adapter.mjs")
+    args = ["node", str(adapter), "--origin", origin, "--journey", str(target)]
+    if allow_write:
+        args.append("--allow-write")
     result = subprocess.run(
-        ["node", str(adapter), "--origin", origin, "--journey", str(target)],
+        args,
         input=json.dumps(inputs), capture_output=True, text=True, timeout=100,
         check=False,
     )
@@ -282,7 +285,7 @@ def run(recipe_path: Path, inputs: dict, authorized_origin: str, mode: str,
     if mode == "browser":
         if not allow_write and any(step.get("method", "GET").upper() not in SAFE_METHODS for step in steps):
             raise JobError("browser mode for a mutating recipe requires --allow-write")
-        output = browser_run(recipe_path, recipe, inputs, origin)
+        output = browser_run(recipe_path, recipe, inputs, origin, allow_write)
     elif mode == "api":
         output, history = api_run(recipe, inputs, origin, allow_write)
     elif mode == "hybrid":
