@@ -31,6 +31,7 @@ use crate::tools::handlers::ToolSearchHandlerCache;
 use crate::tools::handlers::ViewImageHandler;
 use crate::tools::handlers::WaitForEnvironmentHandler;
 use crate::tools::handlers::WorkspaceBatchHandler;
+use crate::tools::handlers::VelocityJobsHandler;
 use crate::tools::handlers::WriteStdinHandler;
 use crate::tools::handlers::extension_tools::ExtensionToolAdapter;
 use crate::tools::handlers::multi_agents::CloseAgentHandler;
@@ -1298,6 +1299,9 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     let turn_context = context.turn_context;
     let features = turn_context.config.features.get();
     let environment_mode = tool_environment_mode(context.environments);
+
+    // First-party, bundled job monitor. This does not launch arbitrary shell commands.
+    registry.add(VelocityJobsHandler);
 
     // Opt-in read-only native batching; sandbox-aware filesystem access.
     if features.enabled(Feature::LiteWorkspaceBatch) {
