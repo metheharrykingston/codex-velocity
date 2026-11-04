@@ -20,6 +20,16 @@ function parseArgs(argv) {
   return args;
 }
 
+function redactPathname(pathname) {
+  return pathname.split("/").map(segment => {
+    const decoded = (() => { try { return decodeURIComponent(segment); } catch { return segment; } })();
+    if (decoded.includes("@") || /^[0-9]{4,}$/.test(decoded)
+      || /^[a-f0-9]{8}-[a-f0-9-]{20,}$/i.test(decoded)
+      || /^[A-Za-z0-9_-]{12,}$/.test(decoded)) return ":param";
+    return segment;
+  }).join("/");
+}
+
 async function main() {
   const a = parseArgs(process.argv.slice(2));
   const origin = new URL(a.origin);
@@ -49,7 +59,7 @@ async function main() {
       if (url.origin !== origin.origin) return;
       const item = {
         method: req.method(),
-        pathname: url.pathname,
+        path_template: redactPathname(url.pathname),
         query_keys: [...url.searchParams.keys()].sort(),
         resource_type: req.resourceType(),
         // Header NAMES only. Never persist values.
