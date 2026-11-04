@@ -1,0 +1,31 @@
+name: Bundled Browser Request Engine Tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'task-plugins/browser/request-engine/**'
+      - 'scripts/velocity-browser.sh'
+      - '.github/workflows/browser-request-engine-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-http-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run local read-only integration tests
+        run: python3 -m unittest discover -s task-plugins/browser/request-engine/tests -p 'test_*.py' -v
+      - name: Syntax check Python files
+        run: |
+          python3 -m py_compile task-plugins/browser/request-engine/request_engine.py task-plugins/browser/request-engine/benchmark.py task-plugins/browser/request-engine/fixtures/mock_portal.py
+      - name: Syntax check Node adapters
+        run: |
+          node --check task-plugins/browser/request-engine/browser_adapter.mjs
+          node --check task-plugins/browser/request-engine/record.mjs
+          node --check task-plugins/browser/request-engine/fixtures/journey.mjs
+      - name: Check script launcher syntax
+        run: bash -n scripts/velocity-browser.sh
