@@ -1,0 +1,44 @@
+name: One-time cleanup of merged non-main branches
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/prune-merged-branches-once.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete only branches fully included in main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+          branches=(
+            'experiment/gst-cost-benchmark'
+            'experiment/velocity'
+            'feat/bundled-job-status-checker'
+            'feat/codex-native-velocity-jobs'
+            'feat/response-accounting-native-functions'
+            'feat/task-cost-ledger'
+          )
+          for branch in "${branches[@]}"; do
+            if ! git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+              echo "Already absent: $branch"
+              continue
+            fi
+            if ! git merge-base --is-ancestor "refs/remotes/origin/$branch" HEAD; then
+              echo "REFUSING to delete branch not merged into main: $branch" >&2
+              exit 1
+            fi
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
+            echo "Deleted: $branch"
+          done
+          echo 'Merged-branch cleanup finished.'
